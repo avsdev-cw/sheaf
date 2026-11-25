@@ -1,0 +1,21 @@
+# Rust / Tauri
+/src-tauri/target/
+/src-tauri/gen/
+/target/
+*.rs.bk
+
+# Node (only used for the test runner; Sheaf itself has no npm dependencies)
+node_modules/
+
+# Build output
+/dist/
+/bundle/
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+.DS_Store
+Thumbs.db

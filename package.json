@@ -1,0 +1,11 @@
+{
+  "name": "sheaf",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sheaf: a simple, modern markdown editor and viewer. This file exists only for the test runner; Sheaf has no npm dependencies.",
+  "license": "LGPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
