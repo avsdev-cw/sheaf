@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { applyFormat } from '../ui/js/format.js';
+
+/** Applies a command and returns the resulting text with `[` `]` marking the selection. */
+function run(command, before) {
+  const start = before.indexOf('[');
+  const end = before.indexOf(']') - 1;
+  const text = before.replace('[', '').replace(']', '');
+
+  const edit = applyFormat(command, text, start, end);
+  const after = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+
+  return (
+    `${after.slice(0, edit.selectStart)}[` +
+    `${after.slice(edit.selectStart, edit.selectEnd)}]` +
+    `${after.slice(edit.selectEnd)}`
+  );
+}
+
+const cases = [
+  // Inline wrapping
+  ['bold wraps a selection', 'bold', 'a [word] b', 'a **[word]** b'],
+  ['bold wraps the word at the caret', 'bold', 'a wo[]rd b', 'a **[word]** b'],
+  ['bold inserts a placeholder', 'bold', 'a [] b', 'a **[bold text]** b'],
+  ['bold removes surrounding markers', 'bold', 'a **[word]** b', 'a [word] b'],
+  ['bold removes markers inside the selection', 'bold', 'a [**word**] b', 'a [word] b'],
+  ['italic wraps a selection', 'italic', 'a [word] b', 'a *[word]* b'],
+  ['italic does not unwrap bold', 'italic', 'a **[word]** b', 'a ***[word]*** b'],
+  ['strike wraps a selection', 'strike', '[gone]', '~~[gone]~~'],
+  ['code wraps a selection', 'code', 'run [ls]', 'run `[ls]`'],
+
+  // Links
+  ['link around a selection', 'link', 'see [docs] here', 'see [docs]([url]) here'],
+  ['link from a selected URL', 'link', '[https://a.b]', '[[]](https://a.b)'],
+  ['image around a selection', 'image', '[logo]', '![logo]([url])'],
+
+  // Lines
+  ['heading 1 on a line', 'h1', 'ti[]tle', '[# title]'],
+  ['heading 2 replaces heading 1', 'h2', '[# title]', '[## title]'],
+  ['heading toggles off', 'h2', '[## title]', '[title]'],
+  ['bullet list over two lines', 'bullet', '[a\nb]', '[- a\n- b]'],
+  ['bullet list toggles off', 'bullet', '[- a\n- b]', '[a\nb]'],
+  ['numbered list', 'numbered', '[a\nb\nc]', '[1. a\n2. b\n3. c]'],
+  ['numbered replaces bullets', 'numbered', '[- a\n- b]', '[1. a\n2. b]'],
+  ['task list', 'task', '[a\nb]', '[- [ ] a\n- [ ] b]'],
+  ['quote', 'quote', '[a\n\nb]', '[> a\n\n> b]'],
+  ['quote toggles off', 'quote', '[> a\n> b]', '[a\nb]'],
+
+  // Blocks
+  ['rule after the current line', 'rule', 'a[]\nb', 'a\n\n---\n[]\nb'],
+];
+
+for (const [name, command, before, after] of cases) {
+  test(`format: ${name}`, () => {
+    assert.equal(run(command, before), after);
+  });
+}
+
+test('format: code block around a selection', () => {
+  assert.equal(run('codeblock', '[x = 1]'), '```\n[x = 1]\n```\n');
+});
+
+test('format: empty code block puts the caret inside the fence', () => {
+  assert.equal(run('codeblock', '[]'), '```\n[]\n```\n');
+});
+
+test('format: table inserts a template and selects the first heading', () => {
+  const result = run('table', '[]');
+
+  assert.match(result, /^\| \[Column 1\] \| Column 2 \| Column 3 \|\n\| --- \| --- \| --- \|\n/);
+});
+
+test('format: unknown command returns null', () => {
+  assert.equal(applyFormat('nope', 'text', 0, 0), null);
+});
