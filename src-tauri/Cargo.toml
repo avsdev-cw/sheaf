@@ -1,0 +1,23 @@
+[package]
+name = "sheaf"
+version = "0.1.0"
+description = "A simple, modern markdown editor and viewer"
+authors = ["Sheaf contributors"]
+license = "LGPL-3.0-or-later"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
