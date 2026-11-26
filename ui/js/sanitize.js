@@ -1,0 +1,114 @@
+// sanitize.js: makes the HTML from the Markdown engine safe to display.
+//
+// Markdown allows raw HTML, so the engine's output can contain anything,
+// including scripts and event handlers. This module parses the HTML into an
+// inert document, keeps only a list of known-safe elements and attributes,
+// and returns the cleaned HTML. The page's Content-Security-Policy is a second
+// line of defence, not the first.
+
+import { safeURL } from './mdutil.js';
+
+// ---------- Allow lists ----------
+
+const ALLOWED_TAGS = new Set(`
+  a abbr b blockquote br caption code col colgroup dd del details div dl dt em
+  figcaption figure h1 h2 h3 h4 h5 h6 hr i img input ins kbd li mark nav ol p
+  pre q s samp section small span strong sub summary sup table tbody td tfoot th
+  thead tr u ul var
+`.split(/\s+/).filter(Boolean));
+
+// Elements that are removed together with everything inside them.
+const DROPPED_WITH_CONTENT = new Set(`
+  script style iframe object embed link meta base form textarea select button
+  svg math template noscript
+`.split(/\s+/).filter(Boolean));
+
+const ALLOWED_ATTRIBUTES = new Set(`
+  alt align class colspan data-line height href id open rowspan src start style
+  title type width checked disabled
+`.split(/\s+/).filter(Boolean));
+
+const URL_ATTRIBUTES = new Set(['href', 'src']);
+const SAFE_STYLE = /^(?:text-align:\s*(?:left|right|center))?;?$/;
+
+/** Prefix for every id, so page content cannot clash with the app's own ids. */
+export const ID_PREFIX = 'md-';
+
+// ---------- Cleaning ----------
+
+function cleanAttributes(element) {
+  for (const attribute of [...element.attributes]) {
+    const name = attribute.name.toLowerCase();
+    const value = attribute.value;
+
+    if (!ALLOWED_ATTRIBUTES.has(name)) {
+      element.removeAttribute(attribute.name);
+      continue;
+    }
+
+    if (URL_ATTRIBUTES.has(name)) {
+      const isFragment = value.startsWith('#');
+      const isImage = element.tagName === 'IMG';
+      const url = isFragment ? value : safeURL(value, isImage);
+
+      if (url === '') {
+        element.removeAttribute(attribute.name);
+      } else if (isFragment) {
+        element.setAttribute(attribute.name, `#${ID_PREFIX}${value.slice(1)}`);
+      } else {
+        element.setAttribute(attribute.name, url);
+      }
+      continue;
+    }
+
+    if (name === 'id') {
+      element.setAttribute('id', ID_PREFIX + value);
+    } else if (name === 'style' && !SAFE_STYLE.test(value.trim())) {
+      element.removeAttribute('style');
+    }
+  }
+
+  // Only the disabled checkboxes of task lists are allowed as inputs.
+  if (element.tagName === 'INPUT') {
+    element.setAttribute('type', 'checkbox');
+    element.setAttribute('disabled', '');
+  }
+}
+
+function cleanChildren(parent) {
+  for (const child of [...parent.childNodes]) {
+    if (child.nodeType === Node.COMMENT_NODE) {
+      child.remove();
+      continue;
+    }
+
+    if (child.nodeType !== Node.ELEMENT_NODE) {
+      continue;
+    }
+
+    const tag = child.tagName.toLowerCase();
+
+    if (DROPPED_WITH_CONTENT.has(tag)) {
+      child.remove();
+      continue;
+    }
+
+    cleanChildren(child);
+
+    if (ALLOWED_TAGS.has(tag)) {
+      cleanAttributes(child);
+    } else {
+      // Unknown element: keep its (already cleaned) content, drop the tag.
+      child.replaceWith(...child.childNodes);
+    }
+  }
+}
+
+/** Returns a sanitised copy of an HTML string. */
+export function sanitizeHTML(html) {
+  const parsed = new DOMParser().parseFromString(`<body>${html}`, 'text/html');
+
+  cleanChildren(parsed.body);
+
+  return parsed.body.innerHTML;
+}

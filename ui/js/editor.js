@@ -1,0 +1,777 @@
+// editor.js: the Markdown editor component.
+//
+// How it works: a real <textarea> sits on top of a layer of highlighted rows,
+// with the same font, padding and wrapping. The textarea's text is transparent
+// and only its caret and selection are visible, so the user sees the coloured
+// rows underneath while the browser provides all of the native editing:
+// selection, clipboard, undo, input methods and accessibility.
+//
+// Line numbers, the git margin and the current-line highlight are drawn by CSS
+// on the rows; the rulers are separate absolutely positioned lines.
+//
+// Events (on the Editor object): 'change' (text edited), 'cursor' (caret or
+// selection moved), 'scroll', and 'gitchange' (the diff against HEAD changed).
+
+import { diffLines, summariseDiff } from './diff.js';
+import { applyFormat } from './format.js';
+import { highlightMarkdown } from './mdhighlight.js';
+
+// ---------- Constants ----------
+
+const INDENT = '  ';
+const GIT_DIFF_DELAY_MS = 250;
+const MIN_GUTTER_DIGITS = 2;
+const SCROLL_MARGIN_PX = 24;
+
+const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?/;
+const QUOTE_PREFIX = /^(\s*(?:>\s?)+)/;
+
+// ---------- Helpers ----------
+
+function countDigits(number) {
+  return String(number).length;
+}
+
+/** Next marker for a list item: bullets repeat, numbers count up. */
+function nextMarker(marker) {
+  const number = /^(\d+)([.)])$/.exec(marker);
+
+  return number ? `${Number(number[1]) + 1}${number[2]}` : marker;
+}
+
+// ---------- Editor ----------
+
+export class Editor extends EventTarget {
+  #root;
+  #scroller;
+  #content;
+  #rulers;
+  #rowsElement;
+  #input;
+  #rows = [];
+  #rowKeys = [];
+  #lineStarts = [0];
+  #currentRow = null;
+  #gitBase = null;
+  #gitTimer = null;
+  #gitStatuses = [];
+  #gitDeletions = new Set();
+  #options = {
+    wordWrap: true,
+    lineNumbers: true,
+    gitMargin: true,
+    rulers: [],
+    fontSize: 14,
+  };
+
+  constructor() {
+    super();
+
+    this.#root = document.createElement('div');
+    this.#root.className = 'editor';
+
+    this.#scroller = document.createElement('div');
+    this.#scroller.className = 'editor-scroller';
+
+    this.#content = document.createElement('div');
+    this.#content.className = 'editor-content';
+
+    this.#rulers = document.createElement('div');
+    this.#rulers.className = 'editor-rulers';
+
+    this.#rowsElement = document.createElement('div');
+    this.#rowsElement.className = 'editor-rows';
+    this.#rowsElement.setAttribute('aria-hidden', 'true');
+
+    this.#input = document.createElement('textarea');
+    this.#input.className = 'editor-input';
+    this.#input.setAttribute('aria-label', 'Markdown editor');
+    this.#input.spellcheck = false;
+    this.#input.autocapitalize = 'off';
+    this.#input.autocomplete = 'off';
+    this.#input.setAttribute('autocorrect', 'off');
+
+    this.#content.append(this.#rulers, this.#rowsElement, this.#input);
+    this.#scroller.append(this.#content);
+    this.#root.append(this.#scroller);
+
+    this.#bindEvents();
+    this.#applyOptions();
+    this.#render();
+  }
+
+  // ---------- Public: element and focus ----------
+
+  /** The element to put in the page. */
+  get element() {
+    return this.#root;
+  }
+
+  focus() {
+    this.#input.focus({ preventScroll: true });
+  }
+
+  get hasFocus() {
+    return document.activeElement === this.#input;
+  }
+
+  // ---------- Public: text ----------
+
+  get value() {
+    return this.#input.value;
+  }
+
+  /** Replaces the text without touching undo history (for loading). */
+  setText(text) {
+    this.#input.value = text;
+    this.#input.setSelectionRange(0, 0);
+    this.#afterTextChange();
+  }
+
+  /**
+   * Replaces all of the text in a way that can be undone (for reloading a
+   * file from disk).
+   */
+  replaceAllUndoable(text) {
+    this.#replaceRange(0, this.#input.value.length, text);
+    this.#input.setSelectionRange(0, 0);
+    this.#emitCursor();
+  }
+
+  // ---------- Public: options ----------
+
+  /** Changes one option: wordWrap, lineNumbers, gitMargin, rulers, fontSize. */
+  setOption(name, value) {
+    this.#options[name] = value;
+    this.#applyOptions();
+
+    if (name === 'gitMargin') {
+      this.#scheduleGitDiff(0);
+    }
+  }
+
+  // ---------- Public: version control ----------
+
+  /** Sets the committed text to compare against, or null for none. */
+  setGitBase(text) {
+    this.#gitBase = text;
+    this.#scheduleGitDiff(0);
+  }
+
+  // ---------- Public: commands ----------
+
+  /** Runs a toolbar formatting command (bold, link, bullet, ...). */
+  format(command) {
+    const { selectionStart, selectionEnd, value } = this.#input;
+    const edit = applyFormat(command, value, selectionStart, selectionEnd);
+
+    if (!edit) {
+      return;
+    }
+
+    this.focus();
+    this.#replaceRange(edit.from, edit.to, edit.insert);
+    this.#input.setSelectionRange(edit.selectStart, edit.selectEnd);
+    this.#emitCursor();
+  }
+
+  /** Selects a range of text and scrolls to show it. */
+  select(start, end) {
+    this.#input.setSelectionRange(start, end);
+    this.#emitCursor();
+    this.#scrollCaretIntoView();
+  }
+
+  undo() {
+    this.focus();
+    document.execCommand('undo');
+  }
+
+  redo() {
+    this.focus();
+    document.execCommand('redo');
+  }
+
+  selectAll() {
+    this.focus();
+    this.#input.select();
+    this.#emitCursor();
+  }
+
+  cut() {
+    this.focus();
+    document.execCommand('cut');
+  }
+
+  copy() {
+    this.focus();
+    document.execCommand('copy');
+  }
+
+  /**
+   * Pastes from the system clipboard. Returns false if the webview does not
+   * allow reading it (the keyboard shortcut always works).
+   */
+  async paste() {
+    try {
+      const text = await navigator.clipboard.readText();
+
+      this.focus();
+      this.#replaceRange(
+        this.#input.selectionStart,
+        this.#input.selectionEnd,
+        text,
+      );
+
+      return true;
+    } catch (err) {
+      // Clipboard access was denied or is unsupported.
+      return false;
+    }
+  }
+
+  // ---------- Public: statistics ----------
+
+  /** Caret position and document size, for the status bar. */
+  getStats() {
+    const { selectionStart, selectionEnd, value } = this.#input;
+    const isBackward = this.#input.selectionDirection === 'backward';
+    const caret = isBackward ? selectionStart : selectionEnd;
+    const lineIndex = this.#lineIndexAt(caret);
+    const trimmed = value.trim();
+
+    return {
+      line: lineIndex + 1,
+      column: caret - this.#lineStarts[lineIndex] + 1,
+      offset: caret,
+      selectedLength: selectionEnd - selectionStart,
+      lineCount: this.#lineStarts.length,
+      characterCount: value.length,
+      wordCount: trimmed === '' ? 0 : trimmed.split(/\s+/).length,
+    };
+  }
+
+  /** Added, modified and deleted line counts against the committed text. */
+  getGitSummary() {
+    if (this.#gitBase === null || !this.#options.gitMargin) {
+      return null;
+    }
+
+    return summariseDiff({
+      statuses: this.#gitStatuses,
+      deletions: this.#gitDeletions,
+    });
+  }
+
+  // ---------- Public: scrolling ----------
+
+  /**
+   * The line at the top of the view, with a fraction for how far into the line
+   * the view is: 12.5 is halfway down line 12 (zero-based).
+   */
+  getScrollLine() {
+    const scrollTop = this.#scroller.scrollTop;
+    let low = 0;
+    let high = this.#rows.length - 1;
+
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+
+      if (this.#rows[middle].offsetTop <= scrollTop) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    const row = this.#rows[low];
+    const fraction = row.offsetHeight > 0
+      ? (scrollTop - row.offsetTop) / row.offsetHeight
+      : 0;
+
+    return low + Math.min(Math.max(fraction, 0), 1);
+  }
+
+  /** Scrolls so that the given (fractional) line is at the top. */
+  setScrollLine(line) {
+    const lastIndex = this.#rows.length - 1;
+    const index = Math.min(Math.max(Math.floor(line), 0), lastIndex);
+    const row = this.#rows[index];
+    const intoRow = (line - index) * row.offsetHeight;
+
+    this.#scroller.scrollTop = row.offsetTop + intoRow;
+  }
+
+  // ---------- Events ----------
+
+  #emit(name) {
+    this.dispatchEvent(new CustomEvent(name));
+  }
+
+  #emitCursor() {
+    this.#updateCurrentRow();
+    this.#emit('cursor');
+  }
+
+  #bindEvents() {
+    this.#input.addEventListener('input', () => {
+      this.#afterTextChange();
+      this.#emit('change');
+    });
+
+    this.#input.addEventListener('keydown', (event) => {
+      this.#onKeyDown(event);
+    });
+
+    this.#input.addEventListener('keyup', () => {
+      this.#emitCursor();
+    });
+
+    this.#input.addEventListener('mouseup', () => {
+      this.#emitCursor();
+    });
+
+    this.#input.addEventListener('focus', () => {
+      this.#emitCursor();
+    });
+
+    document.addEventListener('selectionchange', () => {
+      if (this.hasFocus) {
+        this.#emitCursor();
+      }
+    });
+
+    this.#scroller.addEventListener('scroll', () => {
+      this.#emit('scroll');
+    });
+  }
+
+  // ---------- Keyboard ----------
+
+  #onKeyDown(event) {
+    const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
+
+    if (event.key === 'Tab' && !hasModifier) {
+      event.preventDefault();
+      this.#indent(event.shiftKey);
+
+      return;
+    }
+
+    const isPlainEnter =
+      event.key === 'Enter' && !hasModifier && !event.shiftKey;
+    if (isPlainEnter && this.#continueList()) {
+      event.preventDefault();
+    }
+
+    // Native key handling moves the caret after this handler returns.
+    requestAnimationFrame(() => {
+      this.#scrollCaretIntoView();
+    });
+  }
+
+  /** Tab and Shift+Tab: indent or outdent the selected lines. */
+  #indent(isOutdent) {
+    const { selectionStart, selectionEnd, value } = this.#input;
+    const selected = value.slice(selectionStart, selectionEnd);
+    const isMultiLine = selected.includes('\n');
+    const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+    const lineEnd = value.indexOf('\n', selectionEnd);
+    const to = lineEnd < 0 ? value.length : lineEnd;
+    const onListLine = LIST_ITEM.test(value.slice(lineStart, to));
+
+    if (!isOutdent && !isMultiLine && !onListLine) {
+      this.#replaceRange(selectionStart, selectionEnd, INDENT);
+
+      return;
+    }
+
+    const lines = value.slice(lineStart, to).split('\n');
+    let firstDelta = 0;
+    let totalDelta = 0;
+
+    const changed = lines.map((line, idx) => {
+      let result = line;
+
+      if (!isOutdent) {
+        result = INDENT + line;
+      } else if (line.startsWith(INDENT)) {
+        result = line.slice(INDENT.length);
+      } else if (line.startsWith(' ') || line.startsWith('\t')) {
+        result = line.slice(1);
+      }
+
+      const delta = result.length - line.length;
+      totalDelta += delta;
+      if (idx === 0) {
+        firstDelta = delta;
+      }
+
+      return result;
+    });
+
+    this.#replaceRange(lineStart, to, changed.join('\n'));
+    this.#input.setSelectionRange(
+      Math.max(lineStart, selectionStart + firstDelta),
+      Math.max(lineStart, selectionEnd + totalDelta),
+    );
+    this.#emitCursor();
+  }
+
+  /**
+   * Enter at the end of a list item or quote line starts the next item. On an
+   * empty item it ends the list instead. Returns true if it handled the key.
+   */
+  #continueList() {
+    const { selectionStart, selectionEnd, value } = this.#input;
+    if (selectionStart !== selectionEnd) {
+      return false;
+    }
+
+    const lineStart = value.lastIndexOf('\n', selectionStart - 1) + 1;
+    const lineEnd = value.indexOf('\n', selectionStart);
+    const lineEndOffset = lineEnd < 0 ? value.length : lineEnd;
+    const atLineEnd = lineEndOffset === selectionStart;
+    if (!atLineEnd) {
+      return false;
+    }
+
+    const line = value.slice(lineStart, selectionStart);
+    const item = LIST_ITEM.exec(line);
+
+    if (item) {
+      const isEmptyItem = line.slice(item[0].length).trim() === '';
+      if (isEmptyItem) {
+        this.#replaceRange(lineStart, selectionStart, '');
+
+        return true;
+      }
+
+      const task = item[4] ? '[ ] ' : '';
+      const marker = nextMarker(item[2]);
+
+      const continuation = `\n${item[1]}${marker}${item[3]}${task}`;
+
+      this.#replaceRange(selectionStart, selectionStart, continuation);
+
+      return true;
+    }
+
+    const quote = QUOTE_PREFIX.exec(line);
+    if (quote) {
+      const isEmptyQuote = line.slice(quote[0].length).trim() === '';
+      if (isEmptyQuote) {
+        this.#replaceRange(lineStart, selectionStart, '');
+      } else {
+        this.#replaceRange(selectionStart, selectionStart, `\n${quote[1]}`);
+      }
+
+      return true;
+    }
+
+    return false;
+  }
+
+  // ---------- Editing ----------
+
+  /**
+   * Replaces `[from, to)` with `text` through the browser's editing command,
+   * which keeps the native undo stack intact.
+   */
+  #replaceRange(from, to, text) {
+    this.#input.setSelectionRange(from, to);
+
+    if (this.#tryEditingCommand(from, to, text)) {
+      return;
+    }
+
+    if (text === '' && from === to) {
+      return;
+    }
+
+    // The command is unavailable, or this editor is hidden: change the text
+    // directly. That cannot be undone with the keyboard.
+    this.#input.setRangeText(text, from, to, 'end');
+    this.#afterTextChange();
+    this.#emit('change');
+  }
+
+  /**
+   * Runs the browser's insert/delete command. Those commands act on whatever
+   * element has the focus, so they are only used when this textarea has it
+   * (a hidden editor cannot take the focus, and must not edit another one).
+   */
+  #tryEditingCommand(from, to, text) {
+    this.focus();
+
+    if (!this.hasFocus) {
+      return false;
+    }
+
+    if (text === '') {
+      return to > from && document.execCommand('delete');
+    }
+
+    return document.execCommand('insertText', false, text);
+  }
+
+  #afterTextChange() {
+    this.#render();
+    this.#scheduleGitDiff(GIT_DIFF_DELAY_MS);
+    this.#emitCursor();
+  }
+
+  // ---------- Rendering ----------
+
+  #computeLineStarts(text) {
+    const starts = [0];
+    let index = text.indexOf('\n');
+
+    while (index >= 0) {
+      starts.push(index + 1);
+      index = text.indexOf('\n', index + 1);
+    }
+
+    return starts;
+  }
+
+  #lineIndexAt(offset) {
+    let low = 0;
+    let high = this.#lineStarts.length - 1;
+
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+
+      if (this.#lineStarts[middle] <= offset) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    return low;
+  }
+
+  #createRow(entry) {
+    const row = document.createElement('div');
+
+    row.className = entry.className ? `row ${entry.className}` : 'row';
+    row.innerHTML = entry.html;
+
+    return row;
+  }
+
+  /**
+   * Brings the highlighted rows in line with the text. Only the rows between
+   * the first and last changed line are replaced.
+   */
+  #render() {
+    const text = this.#input.value;
+    const entries = highlightMarkdown(text);
+    const keys = entries.map((entry) => `${entry.className}|${entry.html}`);
+    const oldKeys = this.#rowKeys;
+
+    let prefix = 0;
+    while (
+      prefix < keys.length &&
+      prefix < oldKeys.length &&
+      keys[prefix] === oldKeys[prefix]
+    ) {
+      prefix++;
+    }
+
+    let suffix = 0;
+    while (
+      suffix < keys.length - prefix &&
+      suffix < oldKeys.length - prefix &&
+      keys[keys.length - 1 - suffix] === oldKeys[oldKeys.length - 1 - suffix]
+    ) {
+      suffix++;
+    }
+
+    const removed = this.#rows.slice(prefix, oldKeys.length - suffix);
+    const added = entries
+      .slice(prefix, entries.length - suffix)
+      .map((entry) => this.#createRow(entry));
+
+    const anchor = this.#rows[oldKeys.length - suffix] || null;
+
+    for (const row of removed) {
+      row.remove();
+    }
+
+    for (const row of added) {
+      this.#rowsElement.insertBefore(row, anchor);
+    }
+
+    this.#rows.splice(prefix, removed.length, ...added);
+    this.#rowKeys = keys;
+    this.#lineStarts = this.#computeLineStarts(text);
+    this.#currentRow = null;
+
+    const digits = Math.max(MIN_GUTTER_DIGITS, countDigits(entries.length));
+    this.#root.style.setProperty('--gutter-digits', String(digits));
+
+    this.#applyGitMarks();
+    this.#updateCurrentRow();
+  }
+
+  #updateCurrentRow() {
+    const lineIndex = this.#lineIndexAt(this.#input.selectionEnd);
+    const row = this.#rows[lineIndex] || null;
+
+    if (row === this.#currentRow) {
+      return;
+    }
+
+    if (this.#currentRow) {
+      this.#currentRow.classList.remove('is-current');
+    }
+
+    if (row) {
+      row.classList.add('is-current');
+    }
+
+    this.#currentRow = row;
+  }
+
+  // ---------- Options ----------
+
+  #applyOptions() {
+    const { wordWrap, lineNumbers, gitMargin, fontSize } = this.#options;
+    const style = this.#root.style;
+
+    this.#root.classList.toggle('has-wrap', wordWrap);
+    this.#root.classList.toggle('has-line-numbers', lineNumbers);
+    this.#root.classList.toggle('has-git-margin', gitMargin);
+
+    style.setProperty('--editor-font-size', `${fontSize}px`);
+    const lineHeight = Math.round(fontSize * 1.6);
+
+    style.setProperty('--editor-line-height', `${lineHeight}px`);
+
+    this.#input.setAttribute('wrap', wordWrap ? 'soft' : 'off');
+    this.#renderRulers();
+  }
+
+  #renderRulers() {
+    this.#rulers.replaceChildren();
+
+    for (const column of this.#options.rulers) {
+      const ruler = document.createElement('div');
+
+      ruler.className = 'ruler';
+      ruler.style.setProperty('--ruler-column', String(column));
+      ruler.title = `Column ${column}`;
+      this.#rulers.append(ruler);
+    }
+  }
+
+  // ---------- Version control margin ----------
+
+  #scheduleGitDiff(delay) {
+    clearTimeout(this.#gitTimer);
+    this.#gitTimer = setTimeout(() => {
+      this.#computeGitDiff();
+    }, delay);
+  }
+
+  #computeGitDiff() {
+    if (this.#gitBase === null || !this.#options.gitMargin) {
+      this.#gitStatuses = [];
+      this.#gitDeletions = new Set();
+    } else {
+      const result = diffLines(this.#gitBase, this.#input.value);
+
+      this.#gitStatuses = result.statuses;
+      this.#gitDeletions = result.deletions;
+    }
+
+    this.#applyGitMarks();
+    this.#emit('gitchange');
+  }
+
+  /** Writes the diff result onto the rows as data attributes (CSS draws it). */
+  #applyGitMarks() {
+    const lastIndex = this.#rows.length - 1;
+
+    this.#rows.forEach((row, idx) => {
+      const status = this.#gitStatuses[idx] || '';
+      const deletedAbove = this.#gitDeletions.has(idx);
+      const deletedBelow = idx === lastIndex && this.#gitDeletions.has(idx + 1);
+
+      if (row.dataset.git !== status) {
+        row.dataset.git = status;
+      }
+
+      const deletion =
+        (deletedAbove && 'above') || (deletedBelow && 'below') || '';
+      if ((row.dataset.gitDeleted || '') !== deletion) {
+        row.dataset.gitDeleted = deletion;
+      }
+    });
+  }
+
+  // ---------- Keeping the caret visible ----------
+
+  /** Finds the on-screen rectangle of the caret, using the row's text nodes. */
+  #caretRectangle() {
+    const caret = this.#input.selectionEnd;
+    const lineIndex = this.#lineIndexAt(caret);
+    const row = this.#rows[lineIndex];
+    const column = caret - this.#lineStarts[lineIndex];
+
+    if (!row) {
+      return null;
+    }
+
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let remaining = column;
+    let node = walker.nextNode();
+
+    while (node && remaining > node.length) {
+      remaining -= node.length;
+      node = walker.nextNode();
+    }
+
+    if (!node) {
+      return row.getBoundingClientRect();
+    }
+
+    const range = document.createRange();
+    range.setStart(node, remaining);
+    range.collapse(true);
+
+    const rectangles = range.getClientRects();
+
+    return rectangles.length > 0 ? rectangles[0] : row.getBoundingClientRect();
+  }
+
+  #scrollCaretIntoView() {
+    const caret = this.#caretRectangle();
+    if (!caret) {
+      return;
+    }
+
+    const view = this.#scroller.getBoundingClientRect();
+
+    // Keep a margin around the caret; more on the left, where the gutter is.
+    const margin = SCROLL_MARGIN_PX;
+    const top = view.top + margin;
+    const bottom = view.bottom - margin;
+    const left = view.left + margin * 3;
+    const right = view.right - margin;
+
+    if (caret.top < top) {
+      this.#scroller.scrollTop -= top - caret.top;
+    } else if (caret.bottom > bottom) {
+      this.#scroller.scrollTop += caret.bottom - bottom;
+    }
+
+    if (caret.left < left) {
+      this.#scroller.scrollLeft -= left - caret.left;
+    } else if (caret.right > right) {
+      this.#scroller.scrollLeft += caret.right - right;
+    }
+  }
+}

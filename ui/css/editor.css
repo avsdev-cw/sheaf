@@ -1,0 +1,367 @@
+/* editor.css: the editor. A transparent <textarea> sits over rows of
+   highlighted text; both use identical metrics so the caret lines up.
+
+   Anything that changes character widths or line heights of the rows but not
+   of the textarea (a different font size for headings, ligatures, ...) would
+   misalign the caret, so token styles below only change colour, weight and
+   style. */
+
+/* ---------- Colours ---------- */
+
+:root {
+  --editor-bg: var(--bg);
+  --editor-fg: var(--fg);
+  --editor-gutter-bg: var(--bg-subtle);
+  --editor-gutter-fg: #9aa1ac;
+  --editor-current-line: rgba(79, 70, 229, 0.06);
+  --editor-ruler: rgba(120, 128, 140, 0.25);
+  --editor-selection: rgba(79, 70, 229, 0.25);
+
+  --git-added: #2da44e;
+  --git-modified: #d29922;
+  --git-deleted: #cf222e;
+
+  --token-heading: #0550ae;
+  --token-marker: #8b949e;
+  --token-strong: #1f2328;
+  --token-link: #0969da;
+  --token-url: #6639ba;
+  --token-code: #b5410f;
+  --token-code-bg: rgba(175, 184, 193, 0.2);
+  --token-quote: #57606a;
+  --token-list: #bf3989;
+  --token-string: #0a7f45;
+  --token-comment: #8b949e;
+  --token-keyword: #cf222e;
+  --token-number: #0550ae;
+  --token-function: #8250df;
+  --token-type: #953800;
+  --token-meta: #8b949e;
+}
+
+:root[data-theme='dark'] {
+  --editor-gutter-fg: #5d6573;
+  --editor-current-line: rgba(129, 140, 248, 0.08);
+  --editor-ruler: rgba(139, 147, 161, 0.22);
+  --editor-selection: rgba(129, 140, 248, 0.35);
+
+  --git-added: #3fb950;
+  --git-modified: #e3b341;
+  --git-deleted: #ff7b72;
+
+  --token-heading: #79c0ff;
+  --token-marker: #6e7681;
+  --token-strong: #f0f3f6;
+  --token-link: #58a6ff;
+  --token-url: #d2a8ff;
+  --token-code: #ffa657;
+  --token-code-bg: rgba(110, 118, 129, 0.3);
+  --token-quote: #8b949e;
+  --token-list: #ff7eb6;
+  --token-string: #7ee787;
+  --token-comment: #6e7681;
+  --token-keyword: #ff7b72;
+  --token-number: #79c0ff;
+  --token-function: #d2a8ff;
+  --token-type: #ffa657;
+  --token-meta: #6e7681;
+}
+
+/* ---------- Layout ---------- */
+
+.editor {
+  --gutter-digits: 2;
+  --gutter-width: 14px;
+  --editor-pad-left: 12px;
+  --editor-pad-right: 16px;
+
+  position: absolute;
+  inset: 0;
+  background: var(--editor-bg);
+}
+
+.editor.has-line-numbers {
+  --gutter-width: calc(var(--gutter-digits) * 1ch + 24px);
+}
+
+.editor-scroller {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+.editor-content {
+  position: relative;
+  min-height: 100%;
+  background:
+    linear-gradient(
+      to right,
+      var(--editor-gutter-bg) var(--gutter-width),
+      transparent var(--gutter-width)
+    );
+}
+
+.editor:not(.has-wrap) .editor-content {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* The rows and the textarea must match exactly. */
+.editor-rows,
+.editor-input {
+  margin: 0;
+  padding: 8px var(--editor-pad-right) 40vh
+    calc(var(--gutter-width) + var(--editor-pad-left));
+  font: var(--editor-font-size) / var(--editor-line-height) var(--font-mono);
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  border: 0;
+}
+
+.editor.has-wrap .editor-rows,
+.editor.has-wrap .editor-input {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.editor-rows {
+  position: relative;
+  min-height: 100%;
+  color: var(--editor-fg);
+  counter-reset: line;
+  pointer-events: none;
+  user-select: none;
+}
+
+.editor-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: transparent;
+  caret-color: var(--editor-fg);
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+
+.editor-input::selection {
+  color: transparent;
+  background: var(--editor-selection);
+}
+
+/* ---------- Rows, line numbers and the git margin ---------- */
+
+.row {
+  position: relative;
+  min-height: var(--editor-line-height);
+  counter-increment: line;
+}
+
+.row.is-current {
+  background: var(--editor-current-line);
+}
+
+/* The number sits in the gutter, to the left of the row's text. It stays in
+   place when the editor is scrolled sideways (word wrap off). */
+.row::before {
+  content: '';
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: inline-block;
+  width: var(--gutter-width);
+  margin: 0 var(--editor-pad-left) 0
+    calc(-1 * (var(--gutter-width) + var(--editor-pad-left)));
+  padding-right: 10px;
+  color: var(--editor-gutter-fg);
+  text-align: right;
+  background: var(--editor-gutter-bg);
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.editor.has-line-numbers .row::before {
+  content: counter(line);
+}
+
+.editor.has-line-numbers .row.is-current::before {
+  color: var(--editor-fg);
+}
+
+.editor.has-git-margin .row[data-git='added']::before {
+  box-shadow: inset 3px 0 0 var(--git-added);
+}
+
+.editor.has-git-margin .row[data-git='modified']::before {
+  box-shadow: inset 3px 0 0 var(--git-modified);
+}
+
+.editor.has-git-margin .row[data-git-deleted='above']::before {
+  background-image: linear-gradient(var(--git-deleted), var(--git-deleted));
+  background-repeat: no-repeat;
+  background-size: 14px 2px;
+  background-position: left top;
+}
+
+.editor.has-git-margin .row[data-git-deleted='below']::before {
+  background-image: linear-gradient(var(--git-deleted), var(--git-deleted));
+  background-repeat: no-repeat;
+  background-size: 14px 2px;
+  background-position: left bottom;
+}
+
+/* ---------- Rulers ---------- */
+
+.editor-rulers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ruler {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--gutter-width) + var(--editor-pad-left) + var(--ruler-column) * 1ch);
+  border-left: 1px dashed var(--editor-ruler);
+}
+
+/* ---------- Markdown tokens ---------- */
+
+.t-marker,
+.t-fence {
+  color: var(--token-marker);
+}
+
+.t-heading {
+  color: var(--token-heading);
+  font-weight: 700;
+}
+
+.t-strong {
+  color: var(--token-strong);
+  font-weight: 700;
+}
+
+.t-em {
+  font-style: italic;
+}
+
+.t-strike {
+  text-decoration: line-through;
+  color: var(--token-marker);
+}
+
+.t-mark {
+  background: rgba(255, 213, 0, 0.3);
+}
+
+.t-insert {
+  text-decoration: underline;
+}
+
+.t-code,
+.line-code {
+  color: var(--token-code);
+}
+
+.t-code {
+  background: var(--token-code-bg);
+  border-radius: 3px;
+}
+
+.line-code {
+  background: var(--token-code-bg);
+}
+
+.t-link-text,
+.t-link,
+.t-footnote {
+  color: var(--token-link);
+}
+
+.t-url {
+  color: var(--token-url);
+}
+
+.t-string {
+  color: var(--token-string);
+}
+
+.t-html {
+  color: var(--token-keyword);
+}
+
+.t-escape {
+  color: var(--token-marker);
+}
+
+.t-quote-marker,
+.line-quote {
+  color: var(--token-quote);
+}
+
+.t-list-marker,
+.t-task {
+  color: var(--token-list);
+  font-weight: 700;
+}
+
+.line-rule {
+  color: var(--token-marker);
+}
+
+.t-meta,
+.line-meta {
+  color: var(--token-meta);
+}
+
+/* ---------- Code tokens (shared with the preview) ---------- */
+
+.tok-k {
+  color: var(--token-keyword);
+}
+
+.tok-s {
+  color: var(--token-string);
+}
+
+.tok-c {
+  color: var(--token-comment);
+  font-style: italic;
+}
+
+.tok-n {
+  color: var(--token-number);
+}
+
+.tok-f {
+  color: var(--token-function);
+}
+
+.tok-t {
+  color: var(--token-type);
+}
+
+.tok-v {
+  color: var(--token-heading);
+}
+
+.tok-p {
+  color: var(--token-marker);
+}
+
+.tok-add {
+  color: var(--git-added);
+}
+
+.tok-del {
+  color: var(--git-deleted);
+}

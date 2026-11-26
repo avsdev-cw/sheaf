@@ -1,0 +1,1101 @@
+// app.js: the Sheaf application. Creates the window's pieces and connects them.
+
+import { askQuestion, askText, showToast } from './dialogs.js';
+import { closeMenus, openMenu } from './menus.js';
+import {
+  directoryName,
+  gitHeadContent,
+  onCloseRequested,
+  onFilesDropped,
+  openExternal,
+  pickOpenFiles,
+  pickSaveFile,
+  readFile,
+  setWindowTitle,
+  startupFiles,
+  statFile,
+  writeFile,
+} from './platform.js';
+import { Preview } from './preview.js';
+import {
+  FONT_SIZE_RANGE,
+  getSetting,
+  onSettingChange,
+  setSetting,
+} from './settings.js';
+import { StatusBar } from './statusbar.js';
+import { Tab } from './tab.js';
+import { MOD_LABEL, buildToolbar } from './toolbar.js';
+import { iconSVG } from './icons.js';
+import { WELCOME_TEXT } from './welcome.js';
+
+// ---------- Constants ----------
+
+const PREVIEW_DELAY_MS = 120;
+const FILE_CHECK_INTERVAL_MS = 1500;
+const VIEW_MODES = ['split', 'editor', 'preview'];
+const THEMES = ['auto', 'light', 'dark'];
+const SPLIT_LIMITS = { min: 0.15, max: 0.85 };
+
+// ---------- State ----------
+
+const tabs = [];
+let activeTab = null;
+let scrollDriver = 'editor';
+let previewTimer = null;
+let isCheckingFiles = false;
+
+// ---------- Elements ----------
+
+const elements = {
+  tabs: document.getElementById('tabs'),
+  newTab: document.getElementById('new-tab'),
+  viewSwitch: document.getElementById('view-switch'),
+  menuButton: document.getElementById('menu-button'),
+  settingsButton: document.getElementById('settings-button'),
+  toolbar: document.getElementById('toolbar'),
+  banner: document.getElementById('banner'),
+  workspace: document.getElementById('workspace'),
+  editorPane: document.getElementById('editor-pane'),
+  previewPane: document.getElementById('preview-pane'),
+  splitter: document.getElementById('splitter'),
+  statusbar: document.getElementById('statusbar'),
+};
+
+const preview = new Preview();
+const statusBar = new StatusBar(elements.statusbar, (flavor) => {
+  if (activeTab) {
+    activeTab.flavor = flavor;
+    renderPreview();
+  }
+});
+
+// ---------- Tab list ----------
+
+function createTab({ path = '', text = '', modified = 0 }) {
+  const tab = new Tab({ path, text, modified, flavor: getSetting('flavor') });
+  const { editor } = tab;
+
+  editor.setOption('wordWrap', getSetting('wordWrap'));
+  editor.setOption('lineNumbers', getSetting('lineNumbers'));
+  editor.setOption('gitMargin', getSetting('gitMargin'));
+  editor.setOption('rulers', getSetting('rulers'));
+  editor.setOption('fontSize', getSetting('fontSize'));
+
+  editor.addEventListener('change', () => {
+    if (tab === activeTab) {
+      schedulePreview();
+    }
+
+    refreshDirtyIndicator(tab);
+  });
+
+  editor.addEventListener('cursor', () => {
+    if (tab === activeTab) {
+      updateStatus();
+    }
+  });
+
+  editor.addEventListener('gitchange', () => {
+    if (tab === activeTab) {
+      updateStatus();
+    }
+  });
+
+  editor.addEventListener('scroll', () => {
+    if (tab === activeTab) {
+      syncPreviewToEditor();
+    }
+  });
+
+  editor.element.hidden = true;
+  elements.editorPane.append(editor.element);
+  tabs.push(tab);
+
+  return tab;
+}
+
+function renderTabBar() {
+  elements.tabs.replaceChildren();
+
+  for (const tab of tabs) {
+    const item = document.createElement('div');
+    item.className = 'tab';
+    item.setAttribute('role', 'tab');
+    item.setAttribute('aria-selected', String(tab === activeTab));
+    item.title = tab.path || tab.name;
+    item.classList.toggle('is-active', tab === activeTab);
+    item.classList.toggle('is-dirty', tab.isDirty);
+
+    const label = document.createElement('span');
+    label.className = 'tab-label';
+    label.textContent = tab.name;
+
+    const dirty = document.createElement('span');
+    dirty.className = 'tab-dirty';
+    dirty.setAttribute('aria-label', 'unsaved changes');
+
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'tab-close';
+    close.setAttribute('aria-label', `Close ${tab.name}`);
+    close.innerHTML = iconSVG('close');
+
+    item.append(dirty, label, close);
+
+    item.addEventListener('click', () => {
+      activateTab(tab);
+    });
+
+    item.addEventListener('auxclick', (event) => {
+      if (event.button === 1) {
+        closeTab(tab);
+      }
+    });
+
+    close.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeTab(tab);
+    });
+
+    elements.tabs.append(item);
+  }
+
+  const activeItem = elements.tabs.querySelector('.is-active');
+  if (activeItem) {
+    activeItem.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+/** Redraws the tab bar when a tab's unsaved-changes state flips. */
+function refreshDirtyIndicator(tab) {
+  const isDirty = tab.isDirty;
+
+  if (isDirty !== tab.wasDirty) {
+    tab.wasDirty = isDirty;
+    renderTabBar();
+    updateWindowTitle();
+  }
+}
+
+function activateTab(tab) {
+  if (activeTab) {
+    activeTab.editor.element.hidden = true;
+  }
+
+  activeTab = tab;
+  tab.editor.element.hidden = false;
+
+  renderTabBar();
+  renderPreview();
+  updateStatus();
+  updateBanner();
+  updateWindowTitle();
+  saveSession();
+
+  if (getSetting('viewMode') !== 'preview') {
+    tab.editor.focus();
+  }
+}
+
+function updateWindowTitle() {
+  if (!activeTab) {
+    return;
+  }
+
+  const marker = activeTab.isDirty ? '• ' : '';
+
+  setWindowTitle(`${marker}${activeTab.name} – Sheaf`);
+}
+
+function saveSession() {
+  const openPaths = tabs.map((tab) => tab.path).filter((path) => path !== '');
+
+  setSetting('openFiles', openPaths);
+  setSetting('activeFile', activeTab ? activeTab.path : '');
+}
+
+// ---------- Preview and status ----------
+
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(renderPreview, PREVIEW_DELAY_MS);
+}
+
+function renderPreview() {
+  clearTimeout(previewTimer);
+
+  if (!activeTab || getSetting('viewMode') === 'editor') {
+    return;
+  }
+
+  const directory = activeTab.path === '' ? '' : directoryName(activeTab.path);
+
+  preview.render(activeTab.editor.value, activeTab.flavor, directory);
+  syncPreviewToEditor();
+}
+
+function updateStatus() {
+  if (!activeTab) {
+    return;
+  }
+
+  statusBar.update({
+    stats: activeTab.editor.getStats(),
+    gitSummary: activeTab.editor.getGitSummary(),
+    lineEnding: activeTab.lineEnding,
+    flavor: activeTab.flavor,
+  });
+}
+
+// ---------- Scroll syncing ----------
+
+function canSyncScroll() {
+  return getSetting('syncScroll') && getSetting('viewMode') === 'split';
+}
+
+function syncPreviewToEditor() {
+  if (canSyncScroll() && scrollDriver === 'editor' && activeTab) {
+    preview.setScrollLine(activeTab.editor.getScrollLine());
+  }
+}
+
+preview.addEventListener('scroll', () => {
+  if (canSyncScroll() && scrollDriver === 'preview' && activeTab) {
+    activeTab.editor.setScrollLine(preview.getScrollLine());
+  }
+});
+
+// Whichever pane the user is working in drives the other one.
+for (const [pane, driver] of [
+  [elements.editorPane, 'editor'],
+  [elements.previewPane, 'preview'],
+]) {
+  for (const eventName of ['pointerenter', 'pointerdown', 'wheel', 'keydown']) {
+    pane.addEventListener(eventName, () => {
+      scrollDriver = driver;
+    }, { passive: true });
+  }
+}
+
+// ---------- Opening and creating documents ----------
+
+function newDocument(text = '') {
+  const tab = createTab({ text });
+
+  activateTab(tab);
+
+  return tab;
+}
+
+async function openPath(path) {
+  const existing = tabs.find((tab) => tab.path === path);
+  if (existing) {
+    activateTab(existing);
+
+    return existing;
+  }
+
+  let file;
+  try {
+    file = await readFile(path);
+  } catch (err) {
+    showToast(`Could not open ${path}: ${err}`);
+
+    return null;
+  }
+
+  const tab = createTab({ path, text: file.content, modified: file.modified });
+
+  removeUntouchedUntitled(tab);
+  activateTab(tab);
+  refreshGitBase(tab);
+
+  return tab;
+}
+
+/** Opening a file in a window with only an empty new document replaces it. */
+function removeUntouchedUntitled(keep) {
+  const [first] = tabs;
+  const isUntouched =
+    first !== keep &&
+    first.path === '' &&
+    !first.isDirty &&
+    first.editor.value === '';
+
+  if (tabs.length === 2 && isUntouched) {
+    first.editor.element.remove();
+    tabs.splice(0, 1);
+  }
+}
+
+async function openDialog() {
+  const paths = await pickOpenFiles();
+
+  for (const path of paths) {
+    await openPath(path);
+  }
+}
+
+// ---------- Saving and reloading ----------
+
+async function refreshGitBase(tab) {
+  if (tab.path === '') {
+    tab.editor.setGitBase(null);
+
+    return;
+  }
+
+  const base = await gitHeadContent(tab.path);
+
+  tab.editor.setGitBase(base === null ? null : base.replace(/\r\n?/g, '\n'));
+}
+
+/** Warns before overwriting a file changed on disk. Returns true to go on. */
+async function confirmOverwrite(tab) {
+  const status = await statFile(tab.path);
+  const hasChanged = status !== null && status.modified !== tab.modified;
+
+  if (!hasChanged) {
+    return true;
+  }
+
+  const answer = await askQuestion({
+    title: 'File changed on disk',
+    message:
+      `${tab.name} was changed by another program since you opened it. ` +
+      'Saving will overwrite those changes.',
+    buttons: [
+      { label: 'Overwrite', value: true, isDanger: true },
+      { label: 'Cancel', value: false, isPrimary: true },
+    ],
+    cancelValue: false,
+  });
+
+  return answer;
+}
+
+/** Saves a tab. Returns true if the document was saved. */
+async function saveTab(tab, { forceDialog = false } = {}) {
+  let path = tab.path;
+
+  if (path === '' || forceDialog) {
+    path = await pickSaveFile(tab.path === '' ? 'untitled.md' : tab.name);
+    if (!path) {
+      return false;
+    }
+  } else if (!(await confirmOverwrite(tab))) {
+    return false;
+  }
+
+  try {
+    const modified = await writeFile(path, tab.textForDisk());
+
+    tab.markSaved(path, modified);
+  } catch (err) {
+    showToast(`Could not save ${tab.name}: ${err}`);
+
+    return false;
+  }
+
+  tab.wasDirty = false;
+  renderTabBar();
+  updateBanner();
+  updateWindowTitle();
+  saveSession();
+  refreshGitBase(tab);
+  showToast(`Saved ${tab.name}`);
+
+  return true;
+}
+
+async function reloadTab(tab, { force = false } = {}) {
+  if (tab.path === '') {
+    return;
+  }
+
+  if (tab.isDirty && !force) {
+    const answer = await askQuestion({
+      title: 'Reload from disk?',
+      message:
+        `${tab.name} has unsaved changes. Reloading will replace them with ` +
+        'the file on disk (you can undo this).',
+      buttons: [
+        { label: 'Reload', value: true, isDanger: true },
+        { label: 'Cancel', value: false, isPrimary: true },
+      ],
+      cancelValue: false,
+    });
+
+    if (!answer) {
+      return;
+    }
+  }
+
+  try {
+    const file = await readFile(tab.path);
+
+    tab.loadFromDisk(file.content, file.modified);
+  } catch (err) {
+    showToast(`Could not reload ${tab.name}: ${err}`);
+
+    return;
+  }
+
+  tab.wasDirty = tab.isDirty;
+  renderTabBar();
+  updateBanner();
+  updateWindowTitle();
+
+  if (tab === activeTab) {
+    renderPreview();
+    updateStatus();
+  }
+
+  refreshGitBase(tab);
+}
+
+// ---------- Closing ----------
+
+/**
+ * Asks what to do with unsaved changes. Returns true if it is fine to go on
+ * (saved or discarded), false if the user cancelled.
+ */
+async function resolveUnsaved(tab) {
+  if (!tab.isDirty) {
+    return true;
+  }
+
+  const answer = await askQuestion({
+    title: 'Save changes?',
+    message: `${tab.name} has unsaved changes.`,
+    buttons: [
+      { label: 'Save', value: 'save', isPrimary: true },
+      { label: "Don't save", value: 'discard', isDanger: true },
+      { label: 'Cancel', value: 'cancel' },
+    ],
+    cancelValue: 'cancel',
+  });
+
+  if (answer === 'save') {
+    return saveTab(tab);
+  }
+
+  return answer === 'discard';
+}
+
+async function closeTab(tab) {
+  if (!(await resolveUnsaved(tab))) {
+    return;
+  }
+
+  const index = tabs.indexOf(tab);
+
+  tab.editor.element.remove();
+  tabs.splice(index, 1);
+
+  if (tabs.length === 0) {
+    activeTab = null;
+    newDocument();
+
+    return;
+  }
+
+  if (tab === activeTab) {
+    activeTab = null;
+    activateTab(tabs[Math.min(index, tabs.length - 1)]);
+  } else {
+    renderTabBar();
+    saveSession();
+  }
+}
+
+/** Called when the window is closed: handles every unsaved document. */
+async function canCloseWindow() {
+  const dirty = tabs.filter((tab) => tab.isDirty);
+
+  if (dirty.length === 0) {
+    return true;
+  }
+
+  const names = dirty.map((tab) => tab.name).join(', ');
+  const answer = await askQuestion({
+    title: 'Save changes?',
+    message: `These documents have unsaved changes: ${names}.`,
+    buttons: [
+      { label: 'Save all', value: 'save', isPrimary: true },
+      { label: "Don't save", value: 'discard', isDanger: true },
+      { label: 'Cancel', value: 'cancel' },
+    ],
+    cancelValue: 'cancel',
+  });
+
+  if (answer === 'discard') {
+    return true;
+  }
+
+  if (answer === 'cancel') {
+    return false;
+  }
+
+  for (const tab of dirty) {
+    if (!(await saveTab(tab))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// ---------- Detecting changes on disk ----------
+
+function updateBanner() {
+  const tab = activeTab;
+  const banner = elements.banner;
+
+  if (!tab || tab.externalState === '') {
+    banner.hidden = true;
+    banner.replaceChildren();
+
+    return;
+  }
+
+  const isDeleted = tab.externalState === 'deleted';
+  const message = document.createElement('span');
+  message.className = 'banner-message';
+  message.textContent = isDeleted
+    ? `${tab.name} was deleted or moved on disk.`
+    : `${tab.name} was changed on disk.`;
+
+  const actions = document.createElement('span');
+  actions.className = 'banner-actions';
+
+  const addAction = (label, action) => {
+    const button = document.createElement('button');
+
+    button.type = 'button';
+    button.className = 'button';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    actions.append(button);
+  };
+
+  if (isDeleted) {
+    addAction('Save again', () => {
+      saveTab(tab);
+    });
+    addAction('Dismiss', () => {
+      tab.externalState = '';
+      updateBanner();
+    });
+  } else {
+    addAction('Reload', () => {
+      reloadTab(tab, { force: true });
+    });
+    addAction('Keep my version', () => {
+      // Take the disk's state as the new baseline, so it is not flagged again.
+      tab.modified = tab.diskModified;
+      tab.externalState = '';
+      updateBanner();
+    });
+  }
+
+  banner.replaceChildren(message, actions);
+  banner.hidden = false;
+}
+
+async function checkTabOnDisk(tab) {
+  if (tab.path === '') {
+    return;
+  }
+
+  const status = await statFile(tab.path);
+
+  if (status === null) {
+    if (tab.externalState !== 'deleted') {
+      tab.externalState = 'deleted';
+      if (tab === activeTab) {
+        updateBanner();
+      }
+    }
+
+    return;
+  }
+
+  const isNew =
+    status.modified !== tab.modified && status.modified !== tab.diskModified;
+  if (tab.externalState === 'deleted' && status.modified === tab.modified) {
+    tab.externalState = '';
+  }
+
+  if (!isNew) {
+    return;
+  }
+
+  if (!tab.isDirty) {
+    await reloadTab(tab, { force: true });
+    showToast(`${tab.name} changed on disk and was reloaded`);
+
+    return;
+  }
+
+  tab.diskModified = status.modified;
+  tab.externalState = 'changed';
+  if (tab === activeTab) {
+    updateBanner();
+  }
+}
+
+async function checkFiles() {
+  if (isCheckingFiles) {
+    return;
+  }
+
+  isCheckingFiles = true;
+
+  try {
+    for (const tab of [...tabs]) {
+      await checkTabOnDisk(tab);
+    }
+  } finally {
+    isCheckingFiles = false;
+  }
+}
+
+setInterval(checkFiles, FILE_CHECK_INTERVAL_MS);
+
+window.addEventListener('focus', () => {
+  checkFiles();
+
+  if (activeTab) {
+    refreshGitBase(activeTab);
+  }
+});
+
+// ---------- View mode, theme and layout ----------
+
+function applyViewMode() {
+  const mode = getSetting('viewMode');
+
+  elements.workspace.dataset.mode = mode;
+  elements.toolbar.classList.toggle('is-disabled', mode === 'preview');
+
+  for (const button of elements.viewSwitch.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
+  }
+
+  if (mode !== 'editor') {
+    renderPreview();
+  }
+}
+
+function cycleViewMode() {
+  const index = VIEW_MODES.indexOf(getSetting('viewMode'));
+
+  setSetting('viewMode', VIEW_MODES[(index + 1) % VIEW_MODES.length]);
+}
+
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function applyTheme() {
+  const theme = getSetting('theme');
+  const isDark = theme === 'dark' || (theme === 'auto' && darkQuery.matches);
+
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+}
+
+darkQuery.addEventListener('change', applyTheme);
+
+function applySplitRatio() {
+  const ratio = getSetting('splitRatio');
+
+  elements.workspace.style.setProperty('--split', String(ratio));
+}
+
+function changeFontSize(change) {
+  const size = getSetting('fontSize') + change;
+  const { min, max } = FONT_SIZE_RANGE;
+
+  setSetting('fontSize', Math.min(Math.max(size, min), max));
+}
+
+/** Pushes a changed setting to the things that display it. */
+function onSetting(name, value) {
+  switch (name) {
+    case 'viewMode':
+      applyViewMode();
+      break;
+
+    case 'theme':
+      applyTheme();
+      break;
+
+    case 'splitRatio':
+      applySplitRatio();
+      break;
+
+    case 'wordWrap':
+    case 'lineNumbers':
+    case 'gitMargin':
+    case 'rulers':
+    case 'fontSize':
+      for (const tab of tabs) {
+        tab.editor.setOption(name, value);
+      }
+      updateStatus();
+      break;
+
+    default:
+      break;
+  }
+}
+
+onSettingChange(onSetting);
+
+// ---------- Splitter ----------
+
+elements.splitter.addEventListener('pointerdown', (event) => {
+  event.preventDefault();
+  elements.splitter.setPointerCapture(event.pointerId);
+  elements.splitter.classList.add('is-dragging');
+});
+
+elements.splitter.addEventListener('pointermove', (event) => {
+  if (!elements.splitter.hasPointerCapture(event.pointerId)) {
+    return;
+  }
+
+  const box = elements.workspace.getBoundingClientRect();
+  const ratio = (event.clientX - box.left) / box.width;
+  const { min, max } = SPLIT_LIMITS;
+
+  const clamped = Math.min(Math.max(ratio, min), max);
+
+  elements.workspace.style.setProperty('--split', String(clamped));
+});
+
+elements.splitter.addEventListener('pointerup', (event) => {
+  elements.splitter.releasePointerCapture(event.pointerId);
+  elements.splitter.classList.remove('is-dragging');
+
+  const ratio = Number(elements.workspace.style.getPropertyValue('--split'));
+
+  setSetting('splitRatio', ratio || 0.5);
+});
+
+elements.splitter.addEventListener('dblclick', () => {
+  setSetting('splitRatio', 0.5);
+});
+
+elements.splitter.addEventListener('keydown', (event) => {
+  const steps = { ArrowLeft: -0.02, ArrowRight: 0.02 };
+  const step = steps[event.key] || 0;
+  if (step === 0) {
+    return;
+  }
+
+  event.preventDefault();
+  const { min, max } = SPLIT_LIMITS;
+
+  const ratio = getSetting('splitRatio') + step;
+
+  setSetting('splitRatio', Math.min(Math.max(ratio, min), max));
+});
+
+// ---------- Commands and menus ----------
+
+function runFormat(command) {
+  if (activeTab && getSetting('viewMode') !== 'preview') {
+    activeTab.editor.format(command);
+  }
+}
+
+async function copyRenderedHTML() {
+  const html = preview.html;
+
+  try {
+    const item = new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([html], { type: 'text/plain' }),
+    });
+
+    await navigator.clipboard.write([item]);
+    showToast('Copied the rendered HTML');
+  } catch (err) {
+    showToast('Could not copy: the clipboard is not available');
+  }
+}
+
+async function pasteIntoEditor() {
+  const worked = await activeTab.editor.paste();
+
+  if (!worked) {
+    showToast(`Pasting from the menu is not allowed here: press ${MOD_LABEL}V`);
+  }
+}
+
+/** A menu item whose shortcut label is shown with the platform's modifier. */
+function menuItem(label, keys, action, extra = {}) {
+  const shortcut = keys ? `${MOD_LABEL}${keys}` : '';
+
+  return { label, shortcut, action, ...extra };
+}
+
+function fileMenuItems() {
+  const editor = activeTab.editor;
+
+  return [
+    menuItem('New', 'N', () => newDocument()),
+    menuItem('Open…', 'O', openDialog),
+    { separator: true },
+    menuItem('Save', 'S', () => saveTab(activeTab)),
+    menuItem('Save as…', 'Shift+S', () => {
+      saveTab(activeTab, { forceDialog: true });
+    }),
+    menuItem('Reload from disk', 'R', () => reloadTab(activeTab), {
+      isDisabled: activeTab.path === '',
+    }),
+    menuItem('Close tab', 'W', () => closeTab(activeTab)),
+    { separator: true },
+    menuItem('Undo', 'Z', () => editor.undo()),
+    menuItem('Redo', 'Shift+Z', () => editor.redo()),
+    menuItem('Cut', 'X', () => editor.cut()),
+    menuItem('Copy', 'C', () => editor.copy()),
+    menuItem('Paste', 'V', pasteIntoEditor),
+    menuItem('Select all', 'A', () => editor.selectAll()),
+    { separator: true },
+    menuItem('Copy rendered HTML', '', copyRenderedHTML),
+  ];
+}
+
+async function editRulers() {
+  const answer = await askText({
+    title: 'Rulers',
+    message:
+      'Columns for the vertical rulers, separated by commas. ' +
+      'Leave empty for none.',
+    value: getSetting('rulers').join(', '),
+    confirmLabel: 'Set rulers',
+  });
+
+  if (answer === null) {
+    return;
+  }
+
+  const columns = answer
+    .split(/[\s,]+/)
+    .map(Number)
+    .filter((column) => Number.isInteger(column) && column > 0)
+    .filter((column) => column < 1000);
+
+  setSetting('rulers', columns);
+}
+
+function settingsMenuItems() {
+  const theme = getSetting('theme');
+  const rulers = getSetting('rulers').join(', ') || 'none';
+
+  return [
+    {
+      label: `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`,
+      keepOpen: true,
+      action: () => {
+        const next = (THEMES.indexOf(theme) + 1) % THEMES.length;
+
+        setSetting('theme', THEMES[next]);
+        openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+      },
+    },
+    { separator: true },
+    ...[
+      ['Word wrap', 'wordWrap'],
+      ['Line numbers', 'lineNumbers'],
+      ['Version control margin', 'gitMargin'],
+      ['Synchronised scrolling', 'syncScroll'],
+    ].map(([label, name]) => ({
+      label,
+      isChecked: getSetting(name),
+      keepOpen: true,
+      action: () => {
+        setSetting(name, !getSetting(name));
+        openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+      },
+    })),
+    { separator: true },
+    menuItem(`Rulers: ${rulers}…`, '', editRulers),
+    menuItem('Larger text', '+', () => changeFontSize(1)),
+    menuItem('Smaller text', '-', () => changeFontSize(-1)),
+    menuItem('Reset text size', '0', () => setSetting('fontSize', 14)),
+  ];
+}
+
+// ---------- Keyboard shortcuts ----------
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+const SHORTCUTS = [
+  { key: 'n', run: () => newDocument() },
+  { key: 'o', run: openDialog },
+  { key: 's', run: () => saveTab(activeTab) },
+  {
+    key: 's',
+    shift: true,
+    run: () => saveTab(activeTab, { forceDialog: true }),
+  },
+  { key: 'r', run: () => reloadTab(activeTab) },
+  { key: 'w', run: () => closeTab(activeTab) },
+  { key: 'b', run: () => runFormat('bold') },
+  { key: 'i', run: () => runFormat('italic') },
+  { key: 'k', run: () => runFormat('link') },
+  { key: '\\', run: cycleViewMode },
+  { key: '=', run: () => changeFontSize(1) },
+  { key: '+', run: () => changeFontSize(1) },
+  { key: '-', run: () => changeFontSize(-1) },
+  { key: '0', run: () => setSetting('fontSize', 14) },
+];
+
+function activateRelativeTab(offset) {
+  const index = tabs.indexOf(activeTab);
+
+  activateTab(tabs[(index + offset + tabs.length) % tabs.length]);
+}
+
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'F5') {
+    event.preventDefault();
+    reloadTab(activeTab);
+
+    return;
+  }
+
+  // Ctrl+Tab and Ctrl+PageUp/PageDown move between tabs on every platform.
+  if (event.ctrlKey && event.key === 'Tab') {
+    event.preventDefault();
+    activateRelativeTab(event.shiftKey ? -1 : 1);
+
+    return;
+  }
+
+  if (event.ctrlKey && (event.key === 'PageDown' || event.key === 'PageUp')) {
+    event.preventDefault();
+    activateRelativeTab(event.key === 'PageDown' ? 1 : -1);
+
+    return;
+  }
+
+  const hasModifier = IS_MAC ? event.metaKey : event.ctrlKey;
+  if (!hasModifier || event.altKey) {
+    return;
+  }
+
+  if (/^[1-9]$/.test(event.key)) {
+    const tab = tabs[Number(event.key) - 1];
+
+    if (tab) {
+      event.preventDefault();
+      activateTab(tab);
+    }
+
+    return;
+  }
+
+  const key = event.key.toLowerCase();
+  const shortcut = SHORTCUTS.find((candidate) => {
+    return candidate.key === key && Boolean(candidate.shift) === event.shiftKey;
+  });
+
+  if (shortcut) {
+    event.preventDefault();
+    closeMenus();
+    shortcut.run();
+  }
+});
+
+// ---------- Start-up ----------
+
+function buildChrome() {
+  buildToolbar(elements.toolbar, runFormat);
+
+  elements.newTab.innerHTML = iconSVG('plus');
+  elements.newTab.addEventListener('click', () => newDocument());
+
+  const modes = [
+    ['split', 'split', 'Side by side'],
+    ['editor', 'editor', 'Editor only'],
+    ['preview', 'preview', 'Preview only'],
+  ];
+
+  for (const [mode, icon, title] of modes) {
+    const button = document.createElement('button');
+
+    button.type = 'button';
+    button.className = 'icon-button';
+    button.dataset.mode = mode;
+    button.title = `${title} (${MOD_LABEL}\\)`;
+    button.setAttribute('aria-label', title);
+    button.innerHTML = iconSVG(icon);
+    button.addEventListener('click', () => {
+      setSetting('viewMode', mode);
+    });
+    elements.viewSwitch.append(button);
+  }
+
+  elements.menuButton.innerHTML = iconSVG('menu');
+  elements.menuButton.addEventListener('click', () => {
+    openMenu(elements.menuButton, fileMenuItems(), 'right');
+  });
+
+  elements.settingsButton.innerHTML = iconSVG('settings');
+  elements.settingsButton.addEventListener('click', () => {
+    openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+  });
+
+  elements.previewPane.append(preview.element);
+}
+
+async function restoreSession() {
+  // Opening files changes the saved session, so read it first.
+  const activeFile = getSetting('activeFile');
+  const paths = [...getSetting('openFiles'), ...(await startupFiles())];
+
+  for (const path of new Set(paths)) {
+    if (await statFile(path)) {
+      await openPath(path);
+    }
+  }
+
+  const active = tabs.find((tab) => tab.path === activeFile);
+  if (active) {
+    activateTab(active);
+  }
+
+  if (tabs.length === 0) {
+    newDocument(WELCOME_TEXT);
+  }
+}
+
+async function start() {
+  buildChrome();
+  applyTheme();
+  applySplitRatio();
+  applyViewMode();
+
+  preview.addEventListener('openurl', (event) => {
+    openExternal(event.detail);
+  });
+
+  preview.addEventListener('openfile', (event) => {
+    openPath(event.detail);
+  });
+
+  await onCloseRequested(canCloseWindow);
+  await onFilesDropped((paths) => {
+    for (const path of paths) {
+      openPath(path);
+    }
+  });
+
+  await restoreSession();
+}
+
+start();

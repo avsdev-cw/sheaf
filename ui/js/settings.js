@@ -1,0 +1,71 @@
+// settings.js: user preferences, saved in the webview's local storage.
+
+const STORAGE_KEY = 'sheaf.settings';
+
+/** The defaults, and the full list of settings. */
+const DEFAULTS = {
+  // 'split', 'editor' or 'preview'
+  viewMode: 'split',
+  // 'auto', 'light' or 'dark'
+  theme: 'auto',
+  // flavour id for new documents
+  flavor: 'gfm',
+  wordWrap: true,
+  lineNumbers: true,
+  gitMargin: true,
+  // columns at which to draw vertical rulers
+  rulers: [80, 120],
+  fontSize: 14,
+  // width of the editor pane in split view, as a fraction
+  splitRatio: 0.5,
+  syncScroll: true,
+  // paths of the documents that were open when the app last closed
+  openFiles: [],
+  activeFile: '',
+};
+
+export const FONT_SIZE_RANGE = { min: 10, max: 28 };
+
+let current = { ...DEFAULTS };
+const listeners = new Set();
+
+function load() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+
+    current = { ...DEFAULTS, ...stored };
+  } catch (err) {
+    // A corrupt value is not worth failing for: start from the defaults.
+    current = { ...DEFAULTS };
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  } catch (err) {
+    // Storage may be unavailable or full; settings then last for the session.
+  }
+}
+
+load();
+
+/** Returns one setting's current value. */
+export function getSetting(name) {
+  return current[name];
+}
+
+/** Changes one setting, saves it and tells the listeners. */
+export function setSetting(name, value) {
+  current = { ...current, [name]: value };
+  save();
+
+  for (const listener of listeners) {
+    listener(name, value);
+  }
+}
+
+/** Calls `listener(name, value)` whenever a setting changes. */
+export function onSettingChange(listener) {
+  listeners.add(listener);
+}
