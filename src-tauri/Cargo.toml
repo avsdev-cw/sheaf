@@ -2,7 +2,7 @@
 name = "sheaf"
 version = "0.1.0"
 description = "A simple, modern markdown editor and viewer"
-authors = ["Sheaf contributors"]
+authors = ["AVS Developments Ltd"]
 license = "LGPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.77"
