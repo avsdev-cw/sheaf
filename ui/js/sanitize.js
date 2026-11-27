@@ -24,7 +24,8 @@ const DROPPED_WITH_CONTENT = new Set(`
 `.split(/\s+/).filter(Boolean));
 
 const ALLOWED_ATTRIBUTES = new Set(`
-  alt align class colspan data-line data-task-line height href id open rowspan src start style
+  alt align class colspan data-line data-task-line height href id open rowspan
+  src start style
   title type width checked disabled
 `.split(/\s+/).filter(Boolean));
 

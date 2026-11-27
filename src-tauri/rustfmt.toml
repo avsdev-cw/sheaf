@@ -1,0 +1,2 @@
+# Matches CODE_CONVENTIONS.md: 80 columns.
+max_width = 80

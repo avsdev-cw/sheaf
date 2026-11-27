@@ -124,7 +124,10 @@ pub fn is_allowed_url(url: &str) -> bool {
 }
 
 /// Turns command-line arguments into absolute file paths, ignoring flags.
-pub fn startup_paths(arguments: &[String], working_directory: &Path) -> Vec<String> {
+pub fn startup_paths(
+    arguments: &[String],
+    working_directory: &Path,
+) -> Vec<String> {
     arguments
         .iter()
         .filter(|argument| !argument.starts_with('-'))
@@ -150,8 +153,11 @@ mod tests {
 
     impl TempDir {
         fn new(name: &str) -> TempDir {
-            let path = std::env::temp_dir()
-                .join(format!("sheaf-test-{}-{}", name, std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "sheaf-test-{}-{}",
+                name,
+                std::process::id()
+            ));
 
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).expect("create the test directory");

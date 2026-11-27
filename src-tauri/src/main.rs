@@ -18,7 +18,8 @@ use std::process::Command;
 use serde::Serialize;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
-const MARKDOWN_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "txt"];
+const MARKDOWN_EXTENSIONS: [&str; 5] =
+    ["md", "markdown", "mdown", "mkd", "txt"];
 
 // ---------- Types sent to the front end ----------
 

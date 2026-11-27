@@ -317,7 +317,8 @@ export function applyFormat(command, text, selectionStart, selectionEnd) {
 }
 
 // A list item that starts with a task box: `- [ ]`, `* [x]`, `1. [X]`.
-const TASK_LINE = /^(\s*(?:>\s*)*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\](?:\s|$))/;
+const TASK_LINE =
+  /^(\s*(?:>\s*)*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\](?:\s|$))/;
 
 /**
  * Ticks or unticks the task box on a zero-based line. Returns an edit
