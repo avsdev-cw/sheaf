@@ -19,12 +19,24 @@ const DEFAULTS = {
   // width of the editor pane in split view, as a fraction
   splitRatio: 0.5,
   syncScroll: true,
+  // 'a4', 'wide' or 'full': how wide the text column may grow (see below)
+  paneWidth: 'a4',
   // paths of the documents that were open when the app last closed
   openFiles: [],
   activeFile: '',
 };
 
 export const FONT_SIZE_RANGE = { min: 10, max: 28 };
+
+/**
+ * The choices for the text column's maximum width. An A4 page is 210 mm wide,
+ * which is about 794 CSS pixels; `width` is null for no limit.
+ */
+export const PANE_WIDTHS = {
+  a4: { label: 'A4 page width', width: 794 },
+  wide: { label: 'Wide', width: 1200 },
+  full: { label: 'Full width', width: null },
+};
 
 let current = { ...DEFAULTS };
 const listeners = new Set();

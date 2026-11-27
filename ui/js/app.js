@@ -19,6 +19,7 @@ import {
 import { Preview } from './preview.js';
 import {
   FONT_SIZE_RANGE,
+  PANE_WIDTHS,
   getSetting,
   onSettingChange,
   setSetting,
@@ -53,6 +54,7 @@ const elements = {
   viewSwitch: document.getElementById('view-switch'),
   menuButton: document.getElementById('menu-button'),
   settingsButton: document.getElementById('settings-button'),
+  themeButton: document.getElementById('theme-button'),
   toolbar: document.getElementById('toolbar'),
   banner: document.getElementById('banner'),
   workspace: document.getElementById('workspace'),
@@ -706,6 +708,37 @@ function applyTheme() {
 
 darkQuery.addEventListener('change', applyTheme);
 
+const THEME_BUTTONS = {
+  auto: { icon: 'autoTheme', title: 'Theme: follow the system' },
+  light: { icon: 'sun', title: 'Theme: light' },
+  dark: { icon: 'moon', title: 'Theme: dark' },
+};
+
+/** Shows the current theme on the title bar button. */
+function updateThemeButton() {
+  const { icon, title } = THEME_BUTTONS[getSetting('theme')];
+
+  elements.themeButton.innerHTML = iconSVG(icon);
+  elements.themeButton.title = `${title} (click to change)`;
+}
+
+function cycleTheme() {
+  const index = THEMES.indexOf(getSetting('theme'));
+
+  setSetting('theme', THEMES[(index + 1) % THEMES.length]);
+}
+
+function applyPaneWidth() {
+  const { width } = PANE_WIDTHS[getSetting('paneWidth')] || PANE_WIDTHS.a4;
+  const root = document.documentElement.style;
+
+  if (width === null) {
+    root.removeProperty('--pane-max-width');
+  } else {
+    root.setProperty('--pane-max-width', `${width}px`);
+  }
+}
+
 function applySplitRatio() {
   const ratio = getSetting('splitRatio');
 
@@ -728,6 +761,11 @@ function onSetting(name, value) {
 
     case 'theme':
       applyTheme();
+      updateThemeButton();
+      break;
+
+    case 'paneWidth':
+      applyPaneWidth();
       break;
 
     case 'splitRatio':
@@ -900,12 +938,20 @@ function settingsMenuItems() {
       label: `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`,
       keepOpen: true,
       action: () => {
-        const next = (THEMES.indexOf(theme) + 1) % THEMES.length;
-
-        setSetting('theme', THEMES[next]);
+        cycleTheme();
         openMenu(elements.settingsButton, settingsMenuItems(), 'right');
       },
     },
+    { separator: true },
+    ...Object.entries(PANE_WIDTHS).map(([id, { label }]) => ({
+      label: `Text width: ${label}`,
+      isChecked: getSetting('paneWidth') === id,
+      keepOpen: true,
+      action: () => {
+        setSetting('paneWidth', id);
+        openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+      },
+    })),
     { separator: true },
     ...[
       ['Word wrap', 'wordWrap'],
@@ -1045,6 +1091,8 @@ function buildChrome() {
     openMenu(elements.menuButton, fileMenuItems(), 'right');
   });
 
+  elements.themeButton.addEventListener('click', cycleTheme);
+
   elements.settingsButton.innerHTML = iconSVG('settings');
   elements.settingsButton.addEventListener('click', () => {
     openMenu(elements.settingsButton, settingsMenuItems(), 'right');
@@ -1077,6 +1125,8 @@ async function restoreSession() {
 async function start() {
   buildChrome();
   applyTheme();
+  updateThemeButton();
+  applyPaneWidth();
   applySplitRatio();
   applyViewMode();
 

@@ -13,13 +13,14 @@
 }
 
 .markdown-body {
-  max-width: 860px;
+  max-width: var(--pane-max-width, none);
   margin: 0 auto;
   padding: 24px 32px 80px;
   font-size: 15px;
   line-height: 1.65;
   overflow-wrap: break-word;
   user-select: text;
+  box-sizing: border-box;
 }
 
 /* ---------- Text ---------- */

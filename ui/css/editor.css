@@ -106,6 +106,13 @@
   min-width: 100%;
 }
 
+/* With word wrap on, the text column stops growing at the page width and is
+   centred; without wrap, long lines need the room. */
+.editor.has-wrap .editor-content {
+  max-width: var(--pane-max-width, none);
+  margin: 0 auto;
+}
+
 /* The rows and the textarea must match exactly. */
 .editor-rows,
 .editor-input {
