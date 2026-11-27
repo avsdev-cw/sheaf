@@ -43,9 +43,11 @@ function renderQuote(node, state) {
 }
 
 function renderListItem(item, isLoose, state) {
+  // The line number lets the preview tell the editor which item was ticked.
   const checkbox = item.task === null
     ? ''
-    : `<input type="checkbox" disabled${item.task ? ' checked' : ''}> `;
+    : `<input type="checkbox" data-task-line="${item.line}"` +
+      `${item.task ? ' checked' : ''}> `;
   const className = item.task === null ? '' : ' class="task-list-item"';
   const body = renderBlocks(item.children, state, !isLoose);
 

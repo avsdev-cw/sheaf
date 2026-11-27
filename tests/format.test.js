@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { applyFormat } from '../ui/js/format.js';
+import { applyFormat, setTaskState } from '../ui/js/format.js';
 
 /** Applies a command and returns the resulting text with `[` `]` marking the selection. */
 function run(command, before) {
@@ -74,4 +74,30 @@ test('format: table inserts a template and selects the first heading', () => {
 
 test('format: unknown command returns null', () => {
   assert.equal(applyFormat('nope', 'text', 0, 0), null);
+});
+
+// ---------- Task boxes ----------
+
+const taskCases = [
+  ['tick', '- [ ] a', 0, true, '- [x] a'],
+  ['untick', '- [x] a', 0, false, '- [ ] a'],
+  ['untick a capital X', '* [X] a', 0, false, '* [ ] a'],
+  ['later line', 'intro\n\n- [ ] a\n- [ ] b', 3, true, 'intro\n\n- [ ] a\n- [x] b'],
+  ['nested and numbered', '1. [ ] a\n   - [ ] b', 1, true, '1. [ ] a\n   - [x] b'],
+  ['in a quote', '> - [ ] a', 0, true, '> - [x] a'],
+];
+
+for (const [name, text, line, isChecked, expected] of taskCases) {
+  test(`setTaskState: ${name}`, () => {
+    const edit = setTaskState(text, line, isChecked);
+    const result = text.slice(0, edit.from) + edit.insert + text.slice(edit.to);
+
+    assert.equal(result, expected);
+  });
+}
+
+test('setTaskState refuses a line without a task box', () => {
+  assert.equal(setTaskState('- plain\n[ ] not a list', 0, true), null);
+  assert.equal(setTaskState('- plain\n[ ] not a list', 1, true), null);
+  assert.equal(setTaskState('- [ ] a', 5, true), null);
 });

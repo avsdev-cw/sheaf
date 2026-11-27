@@ -24,7 +24,7 @@ const DROPPED_WITH_CONTENT = new Set(`
 `.split(/\s+/).filter(Boolean));
 
 const ALLOWED_ATTRIBUTES = new Set(`
-  alt align class colspan data-line height href id open rowspan src start style
+  alt align class colspan data-line data-task-line height href id open rowspan src start style
   title type width checked disabled
 `.split(/\s+/).filter(Boolean));
 
@@ -68,10 +68,18 @@ function cleanAttributes(element) {
     }
   }
 
-  // Only the disabled checkboxes of task lists are allowed as inputs.
+  // Only checkboxes are allowed as inputs. The ones that belong to a task
+  // list item (they carry its line number) can be ticked; others cannot.
   if (element.tagName === 'INPUT') {
+    const hasLine = /^\d+$/.test(element.getAttribute('data-task-line') || '');
+
     element.setAttribute('type', 'checkbox');
-    element.setAttribute('disabled', '');
+    element.removeAttribute('disabled');
+
+    if (!hasLine) {
+      element.removeAttribute('data-task-line');
+      element.setAttribute('disabled', '');
+    }
   }
 }
 

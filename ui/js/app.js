@@ -26,6 +26,7 @@ import {
 } from './settings.js';
 import { StatusBar } from './statusbar.js';
 import { Tab } from './tab.js';
+import { setTaskState } from './format.js';
 import { MOD_LABEL, buildToolbar } from './toolbar.js';
 import { createFinder } from './finder.js';
 import { iconSVG } from './icons.js';
@@ -1001,6 +1002,30 @@ function openFind(options) {
   finder.open(options);
 }
 
+/** A task box was clicked in the preview: change the text to match. */
+function toggleTask({ line, isChecked }) {
+  if (!activeTab) {
+    return;
+  }
+
+  const editor = activeTab.editor;
+  const edit = setTaskState(editor.value, line, isChecked);
+
+  if (!edit) {
+    showToast('That task has changed: the preview has been refreshed');
+    renderPreview();
+
+    return;
+  }
+
+  // Only a focused, visible editor records the edit in its undo history.
+  if (getSetting('viewMode') !== 'preview') {
+    editor.focus();
+  }
+
+  editor.replaceText(edit.from, edit.to, edit.insert);
+}
+
 const SHORTCUTS = [
   { key: 'f', run: () => openFind() },
   { key: 'h', run: () => openFind({ showReplace: true }) },
@@ -1167,6 +1192,10 @@ async function start() {
 
   preview.addEventListener('openurl', (event) => {
     openExternal(event.detail);
+  });
+
+  preview.addEventListener('toggletask', (event) => {
+    toggleTask(event.detail);
   });
 
   preview.addEventListener('openfile', (event) => {

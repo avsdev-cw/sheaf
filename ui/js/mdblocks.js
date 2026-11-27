@@ -532,6 +532,7 @@ function parseList(source, index, state) {
     items.push({
       children,
       task: task === null ? null : task.isChecked,
+      line: source.lineNumbers[next],
     });
     isLoose = isLoose || isItemLoose;
     next = collected.next;

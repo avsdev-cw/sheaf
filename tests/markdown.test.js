@@ -160,8 +160,8 @@ test('flavours: GitHub extras', () => {
   assert.equal(
     html('- [x] done\n- [ ] todo', 'gfm'),
     '<ul class="contains-task-list">\n' +
-      '<li class="task-list-item"><input type="checkbox" disabled checked> done</li>\n' +
-      '<li class="task-list-item"><input type="checkbox" disabled> todo</li>\n' +
+      '<li class="task-list-item"><input type="checkbox" data-task-line="0" checked> done</li>\n' +
+      '<li class="task-list-item"><input type="checkbox" data-task-line="1"> todo</li>\n' +
       '</ul>',
   );
 

@@ -315,3 +315,30 @@ export function applyFormat(command, text, selectionStart, selectionEnd) {
 
   return handler ? handler(text, selectionStart, selectionEnd) : null;
 }
+
+// A list item that starts with a task box: `- [ ]`, `* [x]`, `1. [X]`.
+const TASK_LINE = /^(\s*(?:>\s*)*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\](?:\s|$))/;
+
+/**
+ * Ticks or unticks the task box on a zero-based line. Returns an edit
+ * (`{ from, to, insert }`), or null if that line has no task box, which can
+ * happen if the text changed after the preview was drawn.
+ */
+export function setTaskState(text, line, isChecked) {
+  const lines = text.split('\n');
+  const match = TASK_LINE.exec(lines[line] ?? '');
+
+  if (!match) {
+    return null;
+  }
+
+  let from = 0;
+
+  for (let index = 0; index < line; index++) {
+    from += lines[index].length + 1;
+  }
+
+  const boxAt = from + match[1].length;
+
+  return { from: boxAt, to: boxAt + 1, insert: isChecked ? 'x' : ' ' };
+}

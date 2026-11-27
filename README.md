@@ -97,6 +97,7 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl/Cmd+= , - , 0 | Larger, smaller, reset text size |
 | Tab, Shift+Tab | Indent / outdent (lists and selections) |
 | Enter | Continue a list or quote; on an empty item, end it |
+| Click a task box in the preview | Ticks or unticks `[ ]` / `[x]` in the text |
 
 ## How the editor works
 

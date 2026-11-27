@@ -1,7 +1,9 @@
 // preview.js: the rendered-Markdown pane.
 //
-// Events: 'scroll', 'openurl' (a web link was clicked; `detail` is the URL) and
-// 'openfile' (a link to a local file was clicked; `detail` is the path).
+// Events: 'scroll', 'openurl' (a web link was clicked; `detail` is the URL),
+// 'openfile' (a link to a local file was clicked; `detail` is the path) and
+// 'toggletask' (a task checkbox was clicked; `detail` is `{ line, isChecked }`
+// with the zero-based source line of the item).
 
 import { localFileURL } from './platform.js';
 import { parse } from './markdown.js';
@@ -72,6 +74,10 @@ export class Preview extends EventTarget {
     this.#article.addEventListener('click', (event) => {
       this.#onClick(event);
     });
+
+    this.#article.addEventListener('change', (event) => {
+      this.#onChange(event);
+    });
   }
 
   get element() {
@@ -118,6 +124,24 @@ export class Preview extends EventTarget {
         image.setAttribute('src', localFileURL(path));
       }
     }
+  }
+
+  #onChange(event) {
+    const box = event.target;
+    const line = box.getAttribute('data-task-line');
+
+    if (box.tagName !== 'INPUT' || line === null) {
+      return;
+    }
+
+    // The editor text is the truth: the preview is redrawn from it, so the
+    // box is put back until then in case the edit is refused.
+    const isChecked = box.checked;
+
+    box.checked = !isChecked;
+    this.dispatchEvent(new CustomEvent('toggletask', {
+      detail: { line: Number(line), isChecked },
+    }));
   }
 
   #onClick(event) {
