@@ -11,6 +11,9 @@
 //
 // Events (on the Editor object): 'change' (text edited), 'cursor' (caret or
 // selection moved), 'scroll', and 'gitchange' (the diff against HEAD changed).
+//
+// Search matches are highlighted by wrapping the matched text of a row in a
+// <mark>. That never changes the row's text, only its markup.
 
 import { diffLines, summariseDiff } from './diff.js';
 import { applyFormat } from './format.js';
@@ -22,6 +25,7 @@ const INDENT = '  ';
 const GIT_DIFF_DELAY_MS = 250;
 const MIN_GUTTER_DIGITS = 2;
 const SCROLL_MARGIN_PX = 24;
+const MAX_PAINTED_MATCHES = 1500;
 
 const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?/;
 const QUOTE_PREFIX = /^(\s*(?:>\s?)+)/;
@@ -56,6 +60,8 @@ export class Editor extends EventTarget {
   #gitTimer = null;
   #gitStatuses = [];
   #gitDeletions = new Set();
+  #rowSources = new WeakMap();
+  #markedRows = new Set();
   #options = {
     wordWrap: true,
     lineNumbers: true,
@@ -173,6 +179,36 @@ export class Editor extends EventTarget {
     this.#replaceRange(edit.from, edit.to, edit.insert);
     this.#input.setSelectionRange(edit.selectStart, edit.selectEnd);
     this.#emitCursor();
+  }
+
+  /** The selected range, as offsets into the text. */
+  get selection() {
+    return {
+      start: this.#input.selectionStart,
+      end: this.#input.selectionEnd,
+    };
+  }
+
+  /** Replaces part of the text, as one step that can be undone. */
+  replaceText(from, to, text) {
+    this.#replaceRange(from, to, text);
+    this.#emitCursor();
+  }
+
+  /** Replaces all of the text, as one step that can be undone. */
+  replaceWholeText(text) {
+    this.replaceText(0, this.#input.value.length, text);
+    this.#input.setSelectionRange(0, 0);
+    this.#emitCursor();
+  }
+
+  /**
+   * Highlights search matches (`{ start, end }` offsets) and marks the
+   * `currentIndex`-th one as the current match. Pass no matches to clear.
+   */
+  setFindMarks(matches, currentIndex) {
+    this.#clearFindMarks();
+    this.#paintFindMarks(matches, currentIndex);
   }
 
   /** Selects a range of text and scrolls to show it. */
@@ -557,6 +593,7 @@ export class Editor extends EventTarget {
 
     row.className = entry.className ? `row ${entry.className}` : 'row';
     row.innerHTML = entry.html;
+    this.#rowSources.set(row, entry.html);
 
     return row;
   }
@@ -566,6 +603,9 @@ export class Editor extends EventTarget {
    * the first and last changed line are replaced.
    */
   #render() {
+    // Match offsets go stale as soon as the text changes.
+    this.#clearFindMarks();
+
     const text = this.#input.value;
     const entries = highlightMarkdown(text);
     const keys = entries.map((entry) => `${entry.className}|${entry.html}`);
@@ -710,6 +750,92 @@ export class Editor extends EventTarget {
         row.dataset.gitDeleted = deletion;
       }
     });
+  }
+
+  // ---------- Search highlights ----------
+
+  /** Puts a row back to its plain highlighted markup, removing any marks. */
+  #clearFindMarks() {
+    for (const row of this.#markedRows) {
+      const source = this.#rowSources.get(row);
+
+      if (row.isConnected && source !== undefined) {
+        row.innerHTML = source;
+      }
+    }
+
+    this.#markedRows.clear();
+  }
+
+  /** Wraps `[from, to)` (offsets within one row's text) in a <mark>. */
+  #markWithinRow(row, from, to, isCurrent) {
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let position = 0;
+    let hasStart = false;
+    let node = walker.nextNode();
+
+    while (node) {
+      const end = position + node.length;
+
+      if (!hasStart && from < end) {
+        range.setStart(node, from - position);
+        hasStart = true;
+      }
+
+      if (hasStart && to <= end) {
+        range.setEnd(node, to - position);
+        break;
+      }
+
+      position = end;
+      node = walker.nextNode();
+    }
+
+    if (!hasStart || range.collapsed) {
+      return;
+    }
+
+    const mark = document.createElement('mark');
+    mark.className = isCurrent ? 'find-match is-current' : 'find-match';
+    mark.append(range.extractContents());
+    range.insertNode(mark);
+  }
+
+  #paintFindMarks(matches, currentIndex) {
+    const painted = matches.slice(0, MAX_PAINTED_MATCHES);
+
+    // Right to left, so that marking one match does not move the next one.
+    for (let idx = painted.length - 1; idx >= 0; idx--) {
+      const { start, end } = painted[idx];
+      const firstLine = this.#lineIndexAt(start);
+      const lastLine = this.#lineIndexAt(Math.max(end - 1, start));
+
+      for (let line = lastLine; line >= firstLine; line--) {
+        const row = this.#rows[line];
+        const lineStart = this.#lineStarts[line];
+        const lineLength = this.#rowTextLength(line);
+        const from = Math.max(start, lineStart) - lineStart;
+        const to = Math.min(end - lineStart, lineLength);
+
+        if (row && to > from) {
+          this.#markWithinRow(row, from, to, idx === currentIndex);
+          this.#markedRows.add(row);
+        }
+      }
+    }
+  }
+
+  /** The length of a line's text, without its newline. */
+  #rowTextLength(line) {
+    const start = this.#lineStarts[line];
+    const next = this.#lineStarts[line + 1];
+
+    if (next === undefined) {
+      return this.#input.value.length - start;
+    }
+
+    return next - 1 - start;
   }
 
   // ---------- Keeping the caret visible ----------

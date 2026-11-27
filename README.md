@@ -23,6 +23,10 @@ There is no Electron and no bundled browser.
   | CommonMark + Tables | Pipe tables |
   | GitHub Flavored | Tables, strikethrough, task lists, autolinks, alerts, heading ids |
   | Extended | GFM plus footnotes, definition lists, sub/superscript, highlight, inserted text, abbreviations, emoji, front matter, `[TOC]` |
+- **Find and replace** with match case, whole word and regular expressions
+  (including `$1` groups), plus **Find all** in a results panel
+- **Light and dark themes** (or follow the system), and a **text width**
+  setting that keeps wide windows to about an A4 page
 - **Clipboard**: native cut, copy and paste in the editor and the preview
 - **Open, Save, Save As, Reload**, with automatic **file change detection**
 - **Version control margin** (git): added / modified / deleted lines against `HEAD`
@@ -83,6 +87,11 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl/Cmd+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl/Cmd+1 to 9 | Go to tab |
+| Ctrl/Cmd+F | Find (selected text becomes the query) |
+| Ctrl/Cmd+H | Find and replace |
+| Ctrl/Cmd+Shift+F | Find all, listed in a panel at the bottom |
+| Enter, Shift+Enter, F3 | Next / previous match |
+| Alt+C, Alt+W, Alt+R | In the find bar: match case, whole word, regex |
 | Ctrl/Cmd+B, I, K | Bold, italic, link |
 | Ctrl/Cmd+\\ | Cycle view mode |
 | Ctrl/Cmd+= , - , 0 | Larger, smaller, reset text size |

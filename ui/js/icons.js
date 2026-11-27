@@ -14,6 +14,10 @@ const ICON_PATHS = {
     '<path d="M7 3v5h8V3M7 21v-7h10v7"/>',
   reload: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  chevronRight: '<path d="M9 6l6 6-6 6"/>',
+  chevronDown: '<path d="M6 9l6 6 6-6"/>',
+  arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  arrowDown: '<path d="M12 5v14M19 12l-7 7-7-7"/>',
   sun:
     '<circle cx="12" cy="12" r="4"/>' +
     '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2' +

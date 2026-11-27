@@ -517,3 +517,178 @@ button {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* ---------- Find and replace ---------- */
+
+.findbar {
+  position: absolute;
+  top: 6px;
+  right: 18px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.findbar[hidden],
+.find-row[hidden],
+.findpanel[hidden] {
+  display: none;
+}
+
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.find-replace-row {
+  padding-left: 25px;
+}
+
+.find-input {
+  width: 200px;
+  padding: 3px 6px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.find-input:focus {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.find-input.is-error {
+  border-color: var(--danger);
+}
+
+.find-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  color: var(--fg-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.find-button:hover {
+  background: var(--bg-hover);
+}
+
+.find-button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.find-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.find-text-button {
+  padding: 0 8px;
+  border-color: var(--border);
+}
+
+.find-count {
+  min-width: 62px;
+  padding: 0 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.find-count.is-error {
+  color: var(--danger);
+}
+
+.find-match {
+  color: inherit;
+  background: rgb(255 200 0 / 35%);
+  border-radius: 2px;
+}
+
+.find-match.is-current {
+  background: rgb(255 140 0 / 65%);
+  outline: 1px solid rgb(255 140 0);
+}
+
+.findpanel {
+  display: flex;
+  flex-direction: column;
+  height: 180px;
+  background: var(--bg-subtle);
+  border-top: 1px solid var(--border);
+}
+
+.findpanel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 2px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+
+.findpanel-list {
+  flex: 1;
+  overflow: auto;
+}
+
+.findpanel-empty {
+  padding: 10px 12px;
+  color: var(--fg-muted);
+}
+
+.result {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  padding: 2px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.result:hover,
+.result.is-current {
+  background: var(--bg-hover);
+}
+
+.result-position {
+  flex: 0 0 64px;
+  color: var(--fg-muted);
+}
+
+.result-text {
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+}
+
+.result-text mark {
+  color: inherit;
+  background: rgb(255 200 0 / 45%);
+}

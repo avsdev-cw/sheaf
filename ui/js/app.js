@@ -27,6 +27,7 @@ import {
 import { StatusBar } from './statusbar.js';
 import { Tab } from './tab.js';
 import { MOD_LABEL, buildToolbar } from './toolbar.js';
+import { createFinder } from './finder.js';
 import { iconSVG } from './icons.js';
 import { WELCOME_TEXT } from './welcome.js';
 
@@ -42,6 +43,16 @@ const SPLIT_LIMITS = { min: 0.15, max: 0.85 };
 
 const tabs = [];
 let activeTab = null;
+
+const finder = createFinder({
+  getEditor: () => (activeTab ? activeTab.editor : null),
+  showEditor: () => {
+    if (getSetting('viewMode') === 'preview') {
+      setSetting('viewMode', 'split');
+    }
+  },
+  getLabel: () => (activeTab ? activeTab.name : ''),
+});
 let scrollDriver = 'editor';
 let previewTimer = null;
 let isCheckingFiles = false;
@@ -87,6 +98,7 @@ function createTab({ path = '', text = '', modified = 0 }) {
   editor.addEventListener('change', () => {
     if (tab === activeTab) {
       schedulePreview();
+      finder.refresh();
     }
 
     refreshDirtyIndicator(tab);
@@ -194,6 +206,7 @@ function activateTab(tab) {
   updateBanner();
   updateWindowTitle();
   saveSession();
+  finder.refresh({ immediately: true });
 
   if (getSetting('viewMode') !== 'preview') {
     tab.editor.focus();
@@ -902,6 +915,10 @@ function fileMenuItems() {
     menuItem('Paste', 'V', pasteIntoEditor),
     menuItem('Select all', 'A', () => editor.selectAll()),
     { separator: true },
+    menuItem('Find…', 'F', () => openFind()),
+    menuItem('Replace…', 'H', () => openFind({ showReplace: true })),
+    menuItem('Find all', 'Shift+F', () => openFind({ shouldShowPanel: true })),
+    { separator: true },
     menuItem('Copy rendered HTML', '', copyRenderedHTML),
   ];
 }
@@ -979,7 +996,15 @@ function settingsMenuItems() {
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** Opens the find bar, switching away from preview-only mode first. */
+function openFind(options) {
+  finder.open(options);
+}
+
 const SHORTCUTS = [
+  { key: 'f', run: () => openFind() },
+  { key: 'h', run: () => openFind({ showReplace: true }) },
+  { key: 'f', shift: true, run: () => openFind({ shouldShowPanel: true }) },
   { key: 'n', run: () => newDocument() },
   { key: 'o', run: openDialog },
   { key: 's', run: () => saveTab(activeTab) },
@@ -1010,6 +1035,13 @@ window.addEventListener('keydown', (event) => {
   if (event.key === 'F5') {
     event.preventDefault();
     reloadTab(activeTab);
+
+    return;
+  }
+
+  if (event.key === 'F3') {
+    event.preventDefault();
+    finder.step(event.shiftKey ? -1 : 1);
 
     return;
   }
@@ -1092,6 +1124,9 @@ function buildChrome() {
   });
 
   elements.themeButton.addEventListener('click', cycleTheme);
+
+  elements.editorPane.append(finder.elements.bar);
+  document.getElementById('find-panel-slot').append(finder.elements.panel);
 
   elements.settingsButton.innerHTML = iconSVG('settings');
   elements.settingsButton.addEventListener('click', () => {
