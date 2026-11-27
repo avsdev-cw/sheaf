@@ -44,8 +44,8 @@ cargo install tauri-cli --version "^2" --locked
 Linux also needs the webview and GTK development packages. On Debian/Ubuntu:
 
 ```sh
-sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
-  libssl-dev libxdo-dev librsvg2-dev
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev \
+  libgtk-3-dev libssl-dev libxdo-dev librsvg2-dev
 ```
 
 macOS needs the Xcode command line tools; Windows needs the WebView2 runtime
@@ -56,7 +56,10 @@ cargo tauri dev      # run in development
 cargo tauri build    # produce an installable bundle
 ```
 
-There is no frontend build step: the UI in `ui/` is plain HTML, CSS and ES modules.
+There is no frontend build step: the UI in `ui/` is plain HTML, CSS and ES
+modules. To work on the UI alone you can serve the `ui` folder with any static
+web server and open it in a browser; the app then uses an in-memory file system
+instead of the real one.
 
 ## Tests
 
@@ -64,8 +67,11 @@ The Markdown engine, highlighter, formatter and diff are pure JavaScript and are
 tested with Node's built-in runner (Node 20 or later). No `npm install` is needed.
 
 ```sh
-npm test
+npm test                                     # JavaScript, plus the style checks
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust file and git helpers
 ```
+
+Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 
 ## Keyboard shortcuts
 
@@ -76,9 +82,30 @@ npm test
 | Ctrl/Cmd+R, F5 | Reload from disk |
 | Ctrl/Cmd+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl/Cmd+1 to 9 | Go to tab |
 | Ctrl/Cmd+B, I, K | Bold, italic, link |
 | Ctrl/Cmd+\\ | Cycle view mode |
-| Tab, Shift+Tab | Indent / outdent |
+| Ctrl/Cmd+= , - , 0 | Larger, smaller, reset text size |
+| Tab, Shift+Tab | Indent / outdent (lists and selections) |
+| Enter | Continue a list or quote; on an empty item, end it |
+
+## How the editor works
+
+The editor is a plain `<textarea>` laid over rows of highlighted text that use
+exactly the same font, padding and wrapping. The textarea's text is transparent,
+so you see the coloured rows while the browser supplies selection, clipboard,
+undo and input methods. Line numbers, the git margin and rulers are drawn with
+CSS on those rows. A test checks that highlighting never changes a line's text,
+since that would misplace the caret.
+
+## Known limitations
+
+- Files must be UTF-8. A leading byte order mark is removed.
+- The git margin compares with `HEAD` and needs `git` on the `PATH`.
+- On macOS, opening a file from Finder with "Open with" is not handled yet;
+  files given on the command line are.
+- Raw HTML in Markdown is sanitised (scripts, forms and event handlers are
+  removed) before it is shown.
 
 ## Licence
 
