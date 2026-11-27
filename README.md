@@ -25,6 +25,8 @@ There is no Electron and no bundled browser.
   | Extended | GFM plus footnotes, definition lists, sub/superscript, highlight, inserted text, abbreviations, emoji, front matter, `[TOC]` |
 - **Find and replace** with match case, whole word and regular expressions
   (including `$1` groups), plus **Find all** in a results panel
+- **Export to PDF** (Ctrl/Cmd+P): the rendered document on A4 pages, always in
+  the light theme, through the system print dialog's "Save as PDF"
 - **Light and dark themes** (or follow the system), and a **text width**
   setting that keeps wide windows to about an A4 page
 - **Clipboard**: native cut, copy and paste in the editor and the preview
@@ -87,6 +89,7 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl/Cmd+W | Close tab |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl/Cmd+1 to 9 | Go to tab |
+| Ctrl/Cmd+P | Export to PDF (print dialog) |
 | Ctrl/Cmd+F | Find (selected text becomes the query) |
 | Ctrl/Cmd+H | Find and replace |
 | Ctrl/Cmd+Shift+F | Find all, listed in a panel at the bottom |
@@ -110,6 +113,8 @@ since that would misplace the caret.
 
 ## Known limitations
 
+- PDF export uses the system print dialog. It is expected to work on Windows
+  and Linux; on macOS the webview's print support is less certain.
 - Files must be UTF-8. A leading byte order mark is removed.
 - The git margin compares with `HEAD` and needs `git` on the `PATH`.
 - On macOS, opening a file from Finder with "Open with" is not handled yet;

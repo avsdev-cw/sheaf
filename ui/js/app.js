@@ -862,6 +862,43 @@ function runFormat(command) {
   }
 }
 
+/**
+ * Exports the document as a PDF through the system print dialog, whose
+ * "Save as PDF" printer produces the file. The document is drawn into a
+ * hidden copy so that it prints the same in every view mode, in the light
+ * theme, without the application around it.
+ */
+function exportPdf() {
+  if (!activeTab) {
+    return;
+  }
+
+  const directory = activeTab.path === '' ? '' : directoryName(activeTab.path);
+  const printer = new Preview();
+  const root = document.getElementById('print-root');
+  const originalTheme = document.documentElement.dataset.theme;
+  const originalTitle = document.title;
+
+  printer.render(activeTab.editor.value, activeTab.flavor, directory);
+  root.replaceChildren(printer.element.querySelector('.markdown-body'));
+
+  // The page title becomes the suggested file name.
+  document.title = activeTab.name.replace(/\.[^.]+$/, '');
+  document.documentElement.dataset.theme = 'light';
+
+  window.addEventListener(
+    'afterprint',
+    () => {
+      root.replaceChildren();
+      document.title = originalTitle;
+      document.documentElement.dataset.theme = originalTheme;
+    },
+    { once: true },
+  );
+
+  window.print();
+}
+
 async function copyRenderedHTML() {
   const html = preview.html;
 
@@ -921,6 +958,7 @@ function fileMenuItems() {
     menuItem('Find all', 'Shift+F', () => openFind({ shouldShowPanel: true })),
     { separator: true },
     menuItem('Copy rendered HTML', '', copyRenderedHTML),
+    menuItem('Export to PDF…', 'P', exportPdf),
   ];
 }
 
@@ -1027,6 +1065,7 @@ function toggleTask({ line, isChecked }) {
 }
 
 const SHORTCUTS = [
+  { key: 'p', run: exportPdf },
   { key: 'f', run: () => openFind() },
   { key: 'h', run: () => openFind({ showReplace: true }) },
   { key: 'f', shift: true, run: () => openFind({ shouldShowPanel: true }) },

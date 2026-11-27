@@ -1,0 +1,72 @@
+/* print.css: what is printed, and so what "Export to PDF" produces.
+   Only the rendered document is printed, always in the light theme. */
+
+/* The printable copy of the document sits outside the app, hidden. */
+#print-root {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 18mm 16mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+    background: #ffffff;
+  }
+
+  #app,
+  .modal-backdrop,
+  .toast {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block;
+  }
+
+  #print-root .markdown-body {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    font-size: 11pt;
+    line-height: 1.5;
+  }
+
+  /* Keep headings with what follows, and avoid splitting small blocks. */
+  #print-root h1,
+  #print-root h2,
+  #print-root h3,
+  #print-root h4,
+  #print-root h5,
+  #print-root h6 {
+    break-after: avoid;
+  }
+
+  #print-root pre,
+  #print-root blockquote,
+  #print-root img,
+  #print-root tr,
+  #print-root .alert {
+    break-inside: avoid;
+  }
+
+  #print-root thead {
+    display: table-header-group;
+  }
+
+  #print-root pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Browsers drop backgrounds when printing unless asked to keep them. */
+  #print-root * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
