@@ -21,6 +21,8 @@ const DEFAULTS = {
   syncScroll: true,
   // 'a4', 'wide' or 'full': how wide the text column may grow (see below)
   paneWidth: 'a4',
+  // recently opened or saved files, newest first
+  recentFiles: [],
   // paths of the documents that were open when the app last closed
   openFiles: [],
   activeFile: '',

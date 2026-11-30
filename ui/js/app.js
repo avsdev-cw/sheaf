@@ -4,6 +4,7 @@ import { askQuestion, askText, showToast } from './dialogs.js';
 import { closeMenus, openMenu } from './menus.js';
 import {
   directoryName,
+  fileName,
   gitHeadContent,
   onCloseRequested,
   onFilesDropped,
@@ -29,6 +30,7 @@ import { Tab } from './tab.js';
 import { setTaskState } from './format.js';
 import { MOD_LABEL, buildToolbar } from './toolbar.js';
 import { createFinder } from './finder.js';
+import { addRecent, removeRecent } from './recent.js';
 import { iconSVG } from './icons.js';
 import { WELCOME_TEXT } from './welcome.js';
 
@@ -304,10 +306,24 @@ function newDocument(text = '') {
   return tab;
 }
 
-async function openPath(path) {
+/** Notes a file as the most recently used. */
+function rememberRecent(path) {
+  setSetting('recentFiles', addRecent(getSetting('recentFiles'), path));
+}
+
+/** Drops a file that can no longer be opened from the recent list. */
+function forgetRecent(path) {
+  setSetting('recentFiles', removeRecent(getSetting('recentFiles'), path));
+}
+
+async function openPath(path, { shouldRecord = true } = {}) {
   const existing = tabs.find((tab) => tab.path === path);
   if (existing) {
     activateTab(existing);
+
+    if (shouldRecord) {
+      rememberRecent(path);
+    }
 
     return existing;
   }
@@ -317,8 +333,13 @@ async function openPath(path) {
     file = await readFile(path);
   } catch (err) {
     showToast(`Could not open ${path}: ${err}`);
+    forgetRecent(path);
 
     return null;
+  }
+
+  if (shouldRecord) {
+    rememberRecent(path);
   }
 
   const tab = createTab({ path, text: file.content, modified: file.modified });
@@ -408,6 +429,7 @@ async function saveTab(tab, { forceDialog = false } = {}) {
     const modified = await writeFile(path, tab.textForDisk());
 
     tab.markSaved(path, modified);
+    rememberRecent(path);
   } catch (err) {
     showToast(`Could not save ${tab.name}: ${err}`);
 
@@ -939,12 +961,47 @@ function menuItem(label, keys, action, extra = {}) {
   return { label, shortcut, action, ...extra };
 }
 
+/** The recent files, as menu items between separators; empty if none. */
+function recentMenuItems() {
+  const recent = getSetting('recentFiles');
+
+  if (recent.length === 0) {
+    return [];
+  }
+
+  const items = recent.map((path) => ({
+    label: fileName(path),
+    shortcut: shortDirectory(path),
+    title: path,
+    action: () => openPath(path),
+  }));
+
+  return [
+    { separator: true },
+    { label: 'Recent files', isDisabled: true, action: () => {} },
+    ...items,
+    {
+      label: 'Clear recent files',
+      action: () => setSetting('recentFiles', []),
+    },
+  ];
+}
+
+/** The folder of a file, shortened to its last two parts for display. */
+function shortDirectory(path) {
+  const parts = directoryName(path).split(/[\\/]/).filter(Boolean);
+  const shown = parts.slice(-2).join('/');
+
+  return parts.length > 2 ? `…/${shown}` : shown;
+}
+
 function fileMenuItems() {
   const editor = activeTab.editor;
 
   return [
     menuItem('New', 'N', () => newDocument()),
     menuItem('Open…', 'O', openDialog),
+    ...recentMenuItems(),
     { separator: true },
     menuItem('Save', 'S', () => saveTab(activeTab)),
     menuItem('Save as…', 'Shift+S', () => {
@@ -1247,7 +1304,7 @@ async function restoreSession() {
 
   for (const path of new Set(paths)) {
     if (await statFile(path)) {
-      await openPath(path);
+      await openPath(path, { shouldRecord: false });
     }
   }
 

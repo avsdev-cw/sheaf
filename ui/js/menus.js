@@ -27,6 +27,10 @@ function createItem(item, close) {
   button.setAttribute('role', role);
   button.disabled = Boolean(item.isDisabled);
 
+  if (item.title) {
+    button.title = item.title;
+  }
+
   const check = document.createElement('span');
   check.className = 'menu-check';
   check.textContent = item.isChecked ? '✓' : '';
@@ -54,7 +58,7 @@ function createItem(item, close) {
 
 /**
  * Opens a menu under `anchor`. `items` is a list of
- * `{ label, shortcut, action, isChecked, isDisabled, keepOpen }` or
+ * `{ label, shortcut, title, action, isChecked, isDisabled, keepOpen }` or
  * `{ separator: true }`. Call it again to rebuild an open menu.
  */
 export function openMenu(anchor, items, align = 'left') {

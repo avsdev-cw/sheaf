@@ -30,7 +30,8 @@ There is no Electron and no bundled browser.
 - **Light and dark themes** (or follow the system), and a **text width**
   setting that keeps wide windows to about an A4 page
 - **Clipboard**: native cut, copy and paste in the editor and the preview
-- **Open, Save, Save As, Reload**, with automatic **file change detection**
+- **Open, Save, Save As, Reload**, with automatic **file change detection**,
+  and a **recent files** list (the last 10 opened or saved) in the menu
 - **Version control margin** (git): added / modified / deleted lines against `HEAD`
 - **Editor niceties**: line numbers, configurable rulers, word wrap, current-line
   highlight, list continuation, indent/outdent, line, column and character
