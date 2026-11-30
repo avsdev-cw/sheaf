@@ -1104,6 +1104,33 @@ function activateRelativeTab(offset) {
   activateTab(tabs[(index + offset + tabs.length) % tabs.length]);
 }
 
+/**
+ * Undo and redo from the keyboard, while typing in the editor. Some web views
+ * (WebKitGTK, and macOS without an Edit menu) do not bind these keys in a
+ * text box, so they are handled here. Other text boxes keep their own.
+ * Returns true if the key was used.
+ */
+function handleUndoShortcut(event) {
+  const isEditor = event.target.classList?.contains('editor-input');
+  const key = event.key.toLowerCase();
+  const isRedo = (key === 'z' && event.shiftKey) || (key === 'y' && !IS_MAC);
+  const isUndo = key === 'z' && !event.shiftKey;
+
+  if (!isEditor || !activeTab || (!isUndo && !isRedo)) {
+    return false;
+  }
+
+  event.preventDefault();
+
+  if (isRedo) {
+    activeTab.editor.redo();
+  } else {
+    activeTab.editor.undo();
+  }
+
+  return true;
+}
+
 window.addEventListener('keydown', (event) => {
   if (event.key === 'F5') {
     event.preventDefault();
@@ -1136,6 +1163,10 @@ window.addEventListener('keydown', (event) => {
 
   const hasModifier = IS_MAC ? event.metaKey : event.ctrlKey;
   if (!hasModifier || event.altKey) {
+    return;
+  }
+
+  if (handleUndoShortcut(event)) {
     return;
   }
 
