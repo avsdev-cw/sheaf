@@ -36,7 +36,7 @@ import { WELCOME_TEXT } from './welcome.js';
 
 const PREVIEW_DELAY_MS = 120;
 const FILE_CHECK_INTERVAL_MS = 1500;
-const VIEW_MODES = ['split', 'editor', 'preview'];
+const VIEW_MODES = ['editor', 'split', 'preview'];
 const THEMES = ['auto', 'light', 'dark'];
 const SPLIT_LIMITS = { min: 0.15, max: 0.85 };
 
@@ -1162,8 +1162,8 @@ function buildChrome() {
   elements.newTab.addEventListener('click', () => newDocument());
 
   const modes = [
-    ['split', 'split', 'Side by side'],
     ['editor', 'editor', 'Editor only'],
+    ['split', 'split', 'Side by side'],
     ['preview', 'preview', 'Preview only'],
   ];
 
@@ -1184,7 +1184,7 @@ function buildChrome() {
 
   elements.menuButton.innerHTML = iconSVG('menu');
   elements.menuButton.addEventListener('click', () => {
-    openMenu(elements.menuButton, fileMenuItems(), 'right');
+    openMenu(elements.menuButton, fileMenuItems(), 'left');
   });
 
   elements.themeButton.addEventListener('click', cycleTheme);

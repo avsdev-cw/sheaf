@@ -215,6 +215,18 @@ button {
 .view-switch {
   display: flex;
   gap: 2px;
+}
+
+/* A visible break between the preference buttons and the view switch. */
+.titlebar > .gap {
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  margin: 0 8px;
+  background: var(--border);
+}
+
+#menu-button {
   margin-right: 6px;
 }
 
