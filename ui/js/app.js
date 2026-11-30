@@ -857,7 +857,16 @@ elements.splitter.addEventListener('keydown', (event) => {
 // ---------- Commands and menus ----------
 
 function runFormat(command) {
-  if (activeTab && getSetting('viewMode') !== 'preview') {
+  if (!activeTab || getSetting('viewMode') === 'preview') {
+    return;
+  }
+
+  // Undo and redo are on the toolbar too, but are not formatting commands.
+  if (command === 'undo') {
+    activeTab.editor.undo();
+  } else if (command === 'redo') {
+    activeTab.editor.redo();
+  } else {
     activeTab.editor.format(command);
   }
 }

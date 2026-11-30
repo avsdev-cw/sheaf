@@ -11,6 +11,10 @@ export const MOD_LABEL = IS_MAC ? '⌘' : 'Ctrl+';
 // `icon` or a text `label`; `shortcut` is only shown in the tooltip.
 const GROUPS = [
   [
+    { command: 'undo', icon: 'undo', title: 'Undo', shortcut: 'Z' },
+    { command: 'redo', icon: 'redo', title: 'Redo', shortcut: 'Shift+Z' },
+  ],
+  [
     { command: 'bold', label: 'B', title: 'Bold', shortcut: 'B' },
     {
       command: 'italic',
