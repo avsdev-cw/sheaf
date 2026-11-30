@@ -101,16 +101,20 @@
     );
 }
 
-.editor:not(.has-wrap) .editor-content {
-  width: max-content;
-  min-width: 100%;
+/* The text column is centred and at most the chosen text width. With word
+   wrap on it stops there; with it off it only grows past that width as far
+   as the longest line needs, and the pane scrolls sideways. */
+.editor-content {
+  margin: 0 auto;
 }
 
-/* With word wrap on, the text column stops growing at the page width and is
-   centred; without wrap, long lines need the room. */
 .editor.has-wrap .editor-content {
   max-width: var(--pane-max-width, none);
-  margin: 0 auto;
+}
+
+.editor:not(.has-wrap) .editor-content {
+  width: max-content;
+  min-width: min(100%, var(--pane-max-width, 100%));
 }
 
 /* The rows and the textarea must match exactly. */
