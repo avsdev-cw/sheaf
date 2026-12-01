@@ -31,6 +31,15 @@ struct FileContents {
     size: u64,
 }
 
+/// One entry of `list_dir`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FolderEntry {
+    name: String,
+    is_dir: bool,
+    modified: u64,
+}
+
 /// The result of `stat_file`.
 #[derive(Serialize)]
 struct FileInfo {
@@ -82,6 +91,54 @@ fn startup_files() -> Vec<String> {
     files::startup_paths(&arguments, &working_directory)
 }
 
+// ---------- Folder commands ----------
+
+/// Lists the entries of a folder.
+#[tauri::command]
+async fn list_dir(path: String) -> Result<Vec<FolderEntry>, String> {
+    let entries = files::list_dir(Path::new(&path))?;
+
+    Ok(entries
+        .into_iter()
+        .map(|entry| FolderEntry {
+            name: entry.name,
+            is_dir: entry.is_dir,
+            modified: entry.modified,
+        })
+        .collect())
+}
+
+/// Creates a new, empty file.
+#[tauri::command]
+async fn create_file(path: String) -> Result<(), String> {
+    files::create_file(Path::new(&path))
+}
+
+/// Creates a new folder.
+#[tauri::command]
+async fn create_dir(path: String) -> Result<(), String> {
+    files::create_dir(Path::new(&path))
+}
+
+/// Renames or moves a file or folder, refusing to replace anything.
+#[tauri::command]
+async fn rename_path(from: String, to: String) -> Result<(), String> {
+    files::rename_path(Path::new(&from), Path::new(&to))
+}
+
+/// Moves a file or folder to the trash (recycle bin).
+#[tauri::command]
+async fn trash_path(path: String) -> Result<(), String> {
+    trash::delete(&path)
+        .map_err(|err| format!("cannot move {} to the trash: {}", path, err))
+}
+
+/// Lists the Markdown and text files under a folder, for searching.
+#[tauri::command]
+async fn find_text_files(root: String, limit: usize) -> Vec<String> {
+    files::text_files_under(Path::new(&root), limit)
+}
+
 // ---------- Dialogs ----------
 
 fn path_to_string(path: FilePath) -> Option<String> {
@@ -122,6 +179,15 @@ async fn pick_save_file(
         .and_then(path_to_string)
 }
 
+/// Shows the Open Folder dialog and returns the chosen folder.
+#[tauri::command]
+async fn pick_folder(app: tauri::AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(path_to_string)
+}
+
 // ---------- Opening links ----------
 
 /// The program that opens a URL on this operating system, with its arguments.
@@ -154,6 +220,93 @@ async fn open_external(url: String) -> Result<(), String> {
         .map_err(|err| format!("cannot open {}: {}", url, err))
 }
 
+/// Shows a file or folder in the system file manager.
+#[tauri::command]
+async fn reveal_path(path: String) -> Result<(), String> {
+    let target = Path::new(&path);
+
+    let mut command = if cfg!(target_os = "windows") {
+        let mut command = Command::new("explorer");
+        command.arg(format!("/select,{}", path));
+        command
+    } else if cfg!(target_os = "macos") {
+        let mut command = Command::new("open");
+        command.args(["-R", &path]);
+        command
+    } else {
+        // Linux file managers have no common "select this file" option, so
+        // open the folder that holds it.
+        let folder = if target.is_dir() {
+            target
+        } else {
+            target.parent().unwrap_or(target)
+        };
+        let mut command = Command::new("xdg-open");
+        command.arg(folder);
+        command
+    };
+
+    command
+        .status()
+        .map(|_| ())
+        .map_err(|err| format!("cannot show {}: {}", path, err))
+}
+
+// ---------- Windows ----------
+
+const NEW_WINDOW_FLAG: &str = "--new-window";
+
+/// Whether this instance was started by "New window": it then starts empty
+/// instead of restoring the previous session.
+#[tauri::command]
+fn is_new_window() -> bool {
+    std::env::args().any(|argument| argument == NEW_WINDOW_FLAG)
+}
+
+/// Starts another, independent copy of the application.
+///
+/// It is a separate process, so closing this window leaves the new one open.
+#[tauri::command]
+fn new_window() -> Result<(), String> {
+    let program = std::env::current_exe()
+        .map_err(|err| format!("cannot find the program: {}", err))?;
+
+    let mut command = Command::new(program);
+    command.arg(NEW_WINDOW_FLAG);
+    detach(&mut command);
+
+    let mut child = command
+        .spawn()
+        .map_err(|err| format!("cannot start a new window: {}", err))?;
+
+    // Collect the exit status when the new window closes, so that it does
+    // not stay behind as a zombie process while this one is running.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+
+    Ok(())
+}
+
+/// Puts the child in its own process group, so that closing the terminal or
+/// the parent does not take it down.
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+
+    command.process_group(0);
+}
+
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
 // ---------- Start-up ----------
 
 fn main() {
@@ -168,6 +321,16 @@ fn main() {
             pick_open_files,
             pick_save_file,
             open_external,
+            list_dir,
+            create_file,
+            create_dir,
+            rename_path,
+            trash_path,
+            find_text_files,
+            pick_folder,
+            reveal_path,
+            is_new_window,
+            new_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sheaf");

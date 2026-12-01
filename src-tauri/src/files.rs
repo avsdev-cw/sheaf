@@ -79,6 +79,123 @@ pub fn status(path: &Path) -> Option<FileStatus> {
     })
 }
 
+// ---------- Folders ----------
+
+/// One entry of a folder listing.
+pub struct DirEntry {
+    pub name: String,
+    pub is_dir: bool,
+    /// When it was last modified, in milliseconds since the Unix epoch.
+    pub modified: u64,
+}
+
+/// Lists a folder's entries, in no particular order. Entries that cannot be
+/// read (for example a broken link) are skipped.
+pub fn list_dir(path: &Path) -> Result<Vec<DirEntry>, String> {
+    let entries = fs::read_dir(path)
+        .map_err(|err| format!("cannot list {}: {}", path.display(), err))?;
+
+    Ok(entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            // `metadata` follows links, so a link to a folder is a folder.
+            let metadata = fs::metadata(entry.path()).ok()?;
+
+            Some(DirEntry {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                is_dir: metadata.is_dir(),
+                modified: modified_millis(&metadata),
+            })
+        })
+        .collect())
+}
+
+/// Creates a new, empty file. Fails if something is already there.
+pub fn create_file(path: &Path) -> Result<(), String> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map(|_| ())
+        .map_err(|err| format!("cannot create {}: {}", path.display(), err))
+}
+
+/// Creates a new folder. Fails if something is already there.
+pub fn create_dir(path: &Path) -> Result<(), String> {
+    fs::create_dir(path)
+        .map_err(|err| format!("cannot create {}: {}", path.display(), err))
+}
+
+/// Renames or moves a file or folder. Unlike `fs::rename`, it never replaces
+/// something that is already at the destination.
+pub fn rename_path(from: &Path, to: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(format!("{} already exists", to.display()));
+    }
+
+    fs::rename(from, to).map_err(|err| {
+        format!(
+            "cannot rename {} to {}: {}",
+            from.display(),
+            to.display(),
+            err
+        )
+    })
+}
+
+const TEXT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdown", "mkd", "txt"];
+const SKIPPED_FOLDERS: [&str; 3] = ["node_modules", "target", "dist"];
+
+fn is_text_file(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| extension.to_lowercase());
+
+    extension
+        .is_some_and(|extension| TEXT_EXTENSIONS.contains(&extension.as_str()))
+}
+
+fn is_skipped_folder(name: &str) -> bool {
+    name.starts_with('.') || SKIPPED_FOLDERS.contains(&name)
+}
+
+/// Finds the Markdown and text files under a folder, for searching them.
+///
+/// Hidden folders and build folders are skipped, and at most `limit` files
+/// are returned, in path order.
+pub fn text_files_under(root: &Path, limit: usize) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+
+    while let Some(folder) = pending.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(metadata) = fs::metadata(&path) else {
+                continue;
+            };
+
+            if metadata.is_dir() {
+                if !is_skipped_folder(&name) {
+                    pending.push(path);
+                }
+            } else if is_text_file(&path) {
+                found.push(path.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    found.sort();
+    found.truncate(limit);
+
+    found
+}
+
 /// Returns the text of a file as of the last commit (`HEAD`), or `None` if
 /// the file is not tracked, is outside a repository, or git is unavailable.
 pub fn git_head_content(path: &Path) -> Option<String> {
@@ -297,5 +414,80 @@ mod tests {
         let paths = startup_paths(&arguments, Path::new("/work"));
 
         assert_eq!(paths, vec!["/work/notes.md", "/abs/other.md"]);
+    }
+
+    #[test]
+    fn list_dir_reports_files_and_folders() {
+        let dir = TempDir::new("list");
+        fs::write(dir.0.join("a.md"), "x").expect("write");
+        fs::create_dir(dir.0.join("sub")).expect("mkdir");
+
+        let mut entries = list_dir(&dir.0).expect("list");
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            (entries[0].name.as_str(), entries[0].is_dir),
+            ("a.md", false)
+        );
+        assert_eq!(
+            (entries[1].name.as_str(), entries[1].is_dir),
+            ("sub", true)
+        );
+        assert!(list_dir(&dir.0.join("missing")).is_err());
+    }
+
+    #[test]
+    fn create_file_and_dir_refuse_to_overwrite() {
+        let dir = TempDir::new("create");
+        let file = dir.0.join("new.md");
+        let folder = dir.0.join("folder");
+
+        assert!(create_file(&file).is_ok());
+        assert!(create_file(&file).is_err());
+        assert!(create_dir(&folder).is_ok());
+        assert!(create_dir(&folder).is_err());
+        assert_eq!(fs::read_to_string(&file).expect("read"), "");
+    }
+
+    #[test]
+    fn rename_moves_but_never_replaces() {
+        let dir = TempDir::new("rename");
+        let first = dir.0.join("first.md");
+        let second = dir.0.join("second.md");
+        fs::write(&first, "one").expect("write");
+        fs::write(&second, "two").expect("write");
+
+        assert!(rename_path(&first, &second).is_err());
+        assert_eq!(fs::read_to_string(&second).expect("read"), "two");
+
+        let third = dir.0.join("third.md");
+
+        assert!(rename_path(&first, &third).is_ok());
+        assert!(!first.exists());
+        assert_eq!(fs::read_to_string(&third).expect("read"), "one");
+    }
+
+    #[test]
+    fn text_files_skip_hidden_and_build_folders() {
+        let dir = TempDir::new("walk");
+        fs::create_dir_all(dir.0.join("docs/deep")).expect("mkdir");
+        fs::create_dir_all(dir.0.join(".git")).expect("mkdir");
+        fs::create_dir_all(dir.0.join("node_modules")).expect("mkdir");
+        fs::write(dir.0.join("a.md"), "").expect("write");
+        fs::write(dir.0.join("b.PNG"), "").expect("write");
+        fs::write(dir.0.join("docs/deep/c.TXT"), "").expect("write");
+        fs::write(dir.0.join(".git/d.md"), "").expect("write");
+        fs::write(dir.0.join("node_modules/e.md"), "").expect("write");
+
+        let names: Vec<String> = text_files_under(&dir.0, 100)
+            .iter()
+            .map(|path| path.replace(&dir.0.to_string_lossy().to_string(), ""))
+            .collect();
+
+        assert_eq!(names.len(), 2);
+        assert!(names[0].ends_with("a.md"));
+        assert!(names[1].ends_with("c.TXT"));
+        assert_eq!(text_files_under(&dir.0, 1).len(), 1);
     }
 }
