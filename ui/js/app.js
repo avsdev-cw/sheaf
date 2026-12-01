@@ -20,7 +20,10 @@ import {
   statFile,
   writeFile,
 } from './platform.js';
+import { buildHtmlDocument, usedVariables } from './htmlexport.js';
+import { parse } from './markdown.js';
 import { Preview } from './preview.js';
+import { sanitizeHTML } from './sanitize.js';
 import {
   FONT_SIZE_RANGE,
   PANE_WIDTHS,
@@ -944,6 +947,56 @@ function exportPdf() {
   window.print();
 }
 
+/** Reads the colour variables the preview stylesheet uses, in the light theme. */
+function lightThemeVariables(names) {
+  const root = document.documentElement;
+  const originalTheme = root.dataset.theme;
+  const variables = {};
+
+  root.dataset.theme = 'light';
+
+  const style = getComputedStyle(root);
+
+  for (const name of names) {
+    variables[name] = style.getPropertyValue(name).trim();
+  }
+
+  root.dataset.theme = originalTheme;
+
+  return variables;
+}
+
+/** Saves the rendered document as a standalone HTML page. */
+async function exportHtml() {
+  if (!activeTab) {
+    return;
+  }
+
+  try {
+    const suggested = activeTab.name.replace(/\.[^.]+$/, '') + '.html';
+    const path = await pickSaveFile(suggested);
+
+    if (!path) {
+      return;
+    }
+
+    const css = await (await fetch('css/preview.css')).text();
+    const { html } = parse(activeTab.editor.value, activeTab.flavor);
+    const variables = lightThemeVariables(usedVariables(css));
+    const page = buildHtmlDocument({
+      title: activeTab.name.replace(/\.[^.]+$/, ''),
+      body: sanitizeHTML(html),
+      css,
+      variables,
+    });
+
+    await writeFile(path, page);
+    showToast(`Exported ${fileName(path)}`);
+  } catch (err) {
+    showToast(`Could not export: ${err.message ?? err}`);
+  }
+}
+
 async function copyRenderedHTML() {
   const html = preview.html;
 
@@ -1081,6 +1134,7 @@ function fileMenuItems() {
     }),
     { separator: true },
     menuItem('Copy rendered HTML', '', copyRenderedHTML),
+    menuItem('Export to HTML…', '', exportHtml),
     menuItem('Export to PDF…', 'P', exportPdf),
   ];
 }

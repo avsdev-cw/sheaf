@@ -102,6 +102,7 @@ export class Preview extends EventTarget {
     this.#article.innerHTML = sanitizeHTML(html);
 
     this.#resolveImages();
+    this.#markLinks();
     this.#collectAnchors();
 
     // Re-rendering resets the scroll position in some browsers.
@@ -122,6 +123,19 @@ export class Preview extends EventTarget {
         const path = resolvePath(this.#directory, decodePath(source));
 
         image.setAttribute('src', localFileURL(path));
+      }
+    }
+  }
+
+  /** Links that leave the document need Ctrl+click, and say so. */
+  #markLinks() {
+    const hint = /Mac|iPhone|iPad/.test(navigator.platform)
+      ? 'Cmd+click to open'
+      : 'Ctrl+click to open';
+
+    for (const link of this.#article.querySelectorAll('a[href]')) {
+      if (!link.getAttribute('href').startsWith('#')) {
+        link.setAttribute('title', hint);
       }
     }
   }
@@ -160,6 +174,11 @@ export class Preview extends EventTarget {
         target.scrollIntoView({ block: 'start' });
       }
 
+      return;
+    }
+
+    // A plain click only selects or places the caret; Ctrl/Cmd+click opens.
+    if (!event.ctrlKey && !event.metaKey) {
       return;
     }
 
