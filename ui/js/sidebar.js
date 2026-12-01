@@ -80,7 +80,8 @@ export class Sidebar {
 
   /**
    * `handlers`: `onOpenFile(path, { shouldFocus })`,
-   * `onCreate({ folder, name, isDir })`, `onRename(path, name)`, `onDelete(path)`, `onMove(path, folder)`,
+   * `onCreate({ folder, name, isDir })`, `onRename(path, name)`,
+   * `onDelete(path)`, `onMove(path, folder)`,
    * `onReveal(path)`, `onFindInFolder(folder)`, `onOpenFolder()`,
    * `onCloseFolder()` and `onShowAllChange(showAll)`. Those that change
    * something return an error message, or '' when they worked.
