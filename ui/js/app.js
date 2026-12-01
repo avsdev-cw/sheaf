@@ -961,30 +961,29 @@ function menuItem(label, keys, action, extra = {}) {
   return { label, shortcut, action, ...extra };
 }
 
-/** The recent files, as menu items between separators; empty if none. */
-function recentMenuItems() {
+/** The "Recent files" item with its sub-menu (disabled when empty). */
+function recentMenuItem() {
   const recent = getSetting('recentFiles');
-
-  if (recent.length === 0) {
-    return [];
-  }
-
-  const items = recent.map((path) => ({
+  const files = recent.map((path) => ({
     label: fileName(path),
     shortcut: shortDirectory(path),
     title: path,
     action: () => openPath(path),
   }));
 
-  return [
-    { separator: true },
-    { label: 'Recent files', isDisabled: true, action: () => {} },
-    ...items,
-    {
-      label: 'Clear recent files',
-      action: () => setSetting('recentFiles', []),
-    },
-  ];
+  if (files.length === 0) {
+    return { label: 'Recent files', isDisabled: true, submenu: [] };
+  }
+
+  const clear = {
+    label: 'Clear recent files',
+    action: () => setSetting('recentFiles', []),
+  };
+
+  return {
+    label: 'Recent files',
+    submenu: [...files, { separator: true }, clear],
+  };
 }
 
 /** The folder of a file, shortened to its last two parts for display. */
@@ -1001,7 +1000,7 @@ function fileMenuItems() {
   return [
     menuItem('New', 'N', () => newDocument()),
     menuItem('Open…', 'O', openDialog),
-    ...recentMenuItems(),
+    recentMenuItem(),
     { separator: true },
     menuItem('Save', 'S', () => saveTab(activeTab)),
     menuItem('Save as…', 'Shift+S', () => {

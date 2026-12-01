@@ -470,6 +470,14 @@ button {
   opacity: 0.65;
 }
 
+.submenu {
+  z-index: 51;
+}
+
+.menu-item.has-submenu .menu-shortcut {
+  opacity: 1;
+}
+
 .menu-separator {
   height: 1px;
   margin: 4px 6px;

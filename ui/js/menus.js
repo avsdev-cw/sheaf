@@ -1,7 +1,10 @@
-// menus.js: small pop-up menus.
+// menus.js: small pop-up menus, with one level of sub-menus.
 
 let openMenuElement = null;
 let closeOpenMenu = null;
+
+// The sub-menu that is showing, if any: `{ element, close }`.
+let openSubmenu = null;
 
 /** Closes the menu that is open, if any. */
 export function closeMenus() {
@@ -10,15 +13,24 @@ export function closeMenus() {
   }
 }
 
-function createItem(item, close) {
-  if (item.separator) {
-    const rule = document.createElement('div');
-    rule.className = 'menu-separator';
-    rule.setAttribute('role', 'separator');
-
-    return rule;
+function closeSubmenu() {
+  if (openSubmenu) {
+    openSubmenu.close();
   }
+}
 
+// ---------- Items ----------
+
+function createSeparator() {
+  const rule = document.createElement('div');
+  rule.className = 'menu-separator';
+  rule.setAttribute('role', 'separator');
+
+  return rule;
+}
+
+/** The button every item is made of: a check mark, a label and a hint. */
+function createButton(item, hint) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'menu-item';
@@ -41,10 +53,25 @@ function createItem(item, close) {
 
   const shortcut = document.createElement('span');
   shortcut.className = 'menu-shortcut';
-  shortcut.textContent = item.shortcut || '';
+  shortcut.textContent = hint;
 
   button.append(check, label, shortcut);
 
+  return button;
+}
+
+function createItem(item, close) {
+  if (item.separator) {
+    return createSeparator();
+  }
+
+  if (item.submenu) {
+    return createSubmenuItem(item, close);
+  }
+
+  const button = createButton(item, item.shortcut || '');
+
+  button.addEventListener('pointerenter', closeSubmenu);
   button.addEventListener('click', () => {
     if (!item.keepOpen) {
       close();
@@ -56,10 +83,67 @@ function createItem(item, close) {
   return button;
 }
 
+// ---------- Sub-menus ----------
+
+/** Puts a sub-menu beside its item, or on the left if there is no room. */
+function placeSubmenu(element, itemBox) {
+  const width = element.getBoundingClientRect().width;
+  const fitsRight = itemBox.right + width + 4 <= window.innerWidth;
+
+  element.style.left = fitsRight
+    ? `${itemBox.right + 2}px`
+    : `${Math.max(itemBox.left - width - 2, 0)}px`;
+  element.style.top = `${Math.max(itemBox.top - 5, 0)}px`;
+}
+
+function createSubmenuItem(item, close) {
+  const button = createButton(item, '▸');
+  button.classList.add('has-submenu');
+  button.setAttribute('aria-haspopup', 'menu');
+
+  const show = () => {
+    if (openSubmenu && openSubmenu.owner === button) {
+      return;
+    }
+
+    closeSubmenu();
+
+    const element = document.createElement('div');
+    element.className = 'menu submenu';
+    element.setAttribute('role', 'menu');
+
+    for (const child of item.submenu) {
+      element.append(createItem(child, close));
+    }
+
+    document.body.append(element);
+    placeSubmenu(element, button.getBoundingClientRect());
+    button.setAttribute('aria-expanded', 'true');
+
+    openSubmenu = {
+      owner: button,
+      element,
+      close: () => {
+        element.remove();
+        button.setAttribute('aria-expanded', 'false');
+        openSubmenu = null;
+      },
+    };
+  };
+
+  button.addEventListener('pointerenter', show);
+  button.addEventListener('click', show);
+
+  return button;
+}
+
+// ---------- Menus ----------
+
 /**
  * Opens a menu under `anchor`. `items` is a list of
- * `{ label, shortcut, title, action, isChecked, isDisabled, keepOpen }` or
- * `{ separator: true }`. Call it again to rebuild an open menu.
+ * `{ label, shortcut, title, action, isChecked, isDisabled, keepOpen }`,
+ * `{ label, submenu: [items] }` or `{ separator: true }`.
+ * Call it again to rebuild an open menu.
  */
 export function openMenu(anchor, items, align = 'left') {
   closeMenus();
@@ -71,6 +155,7 @@ export function openMenu(anchor, items, align = 'left') {
   const close = () => {
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('keydown', onKeyDown, true);
+    closeSubmenu();
     menu.remove();
     anchor.setAttribute('aria-expanded', 'false');
     openMenuElement = null;
@@ -78,7 +163,9 @@ export function openMenu(anchor, items, align = 'left') {
   };
 
   const onPointerDown = (event) => {
-    if (!menu.contains(event.target) && !anchor.contains(event.target)) {
+    const isInsideMenu = event.target.closest('.menu');
+
+    if (!isInsideMenu && !anchor.contains(event.target)) {
       close();
     }
   };
