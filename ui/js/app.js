@@ -6,6 +6,7 @@ import {
   directoryName,
   fileName,
   gitHeadContent,
+  isFolder,
   isNewWindow,
   onCloseRequested,
   onFilesDropped,
@@ -32,8 +33,10 @@ import { Tab } from './tab.js';
 import { setTaskState } from './format.js';
 import { MOD_LABEL, buildToolbar } from './toolbar.js';
 import { createFinder } from './finder.js';
+import { isAtOrInside, renamedPath } from './filetree.js';
 import { addRecent, removeRecent } from './recent.js';
 import { iconSVG } from './icons.js';
+import { createWorkspace } from './workspace.js';
 import { WELCOME_TEXT } from './welcome.js';
 
 // ---------- Constants ----------
@@ -70,6 +73,7 @@ const elements = {
   viewSwitch: document.getElementById('view-switch'),
   menuButton: document.getElementById('menu-button'),
   settingsButton: document.getElementById('settings-button'),
+  sidebarButton: document.getElementById('sidebar-button'),
   themeButton: document.getElementById('theme-button'),
   toolbar: document.getElementById('toolbar'),
   banner: document.getElementById('banner'),
@@ -197,7 +201,7 @@ function refreshDirtyIndicator(tab) {
   }
 }
 
-function activateTab(tab) {
+function activateTab(tab, { shouldFocus = true } = {}) {
   if (activeTab) {
     activeTab.editor.element.hidden = true;
   }
@@ -212,8 +216,13 @@ function activateTab(tab) {
   updateWindowTitle();
   saveSession();
   finder.refresh({ immediately: true });
+  workspace.setActivePath(tab.path);
 
-  if (getSetting('viewMode') !== 'preview') {
+  if (tab.path !== '') {
+    workspace.reveal(tab.path);
+  }
+
+  if (shouldFocus && getSetting('viewMode') !== 'preview') {
     tab.editor.focus();
   }
 }
@@ -318,10 +327,13 @@ function forgetRecent(path) {
   setSetting('recentFiles', removeRecent(getSetting('recentFiles'), path));
 }
 
-async function openPath(path, { shouldRecord = true } = {}) {
+async function openPath(
+  path,
+  { shouldRecord = true, shouldFocus = true } = {},
+) {
   const existing = tabs.find((tab) => tab.path === path);
   if (existing) {
-    activateTab(existing);
+    activateTab(existing, { shouldFocus });
 
     if (shouldRecord) {
       rememberRecent(path);
@@ -347,7 +359,7 @@ async function openPath(path, { shouldRecord = true } = {}) {
   const tab = createTab({ path, text: file.content, modified: file.modified });
 
   removeUntouchedUntitled(tab);
-  activateTab(tab);
+  activateTab(tab, { shouldFocus });
   refreshGitBase(tab);
 
   return tab;
@@ -963,6 +975,39 @@ function menuItem(label, keys, action, extra = {}) {
   return { label, shortcut, action, ...extra };
 }
 
+/** The "Recent folders" item with its sub-menu (disabled when empty). */
+function recentFoldersMenuItem() {
+  const folders = getSetting('recentFolders').map((path) => ({
+    label: fileName(path),
+    shortcut: shortDirectory(path),
+    title: path,
+    action: () => workspace.openFolder(path),
+  }));
+
+  return {
+    label: 'Recent folders',
+    isDisabled: folders.length === 0,
+    submenu: [
+      ...folders,
+      { separator: true },
+      {
+        label: 'Clear recent folders',
+        action: () => setSetting('recentFolders', []),
+      },
+    ],
+  };
+}
+
+/** Searches the open folder, starting with the selected text if any. */
+function findInFiles() {
+  const editor = activeTab ? activeTab.editor : null;
+  const { start, end } = editor ? editor.selection : { start: 0, end: 0 };
+  const selected = editor ? editor.value.slice(start, end) : '';
+  const query = selected.includes('\n') ? '' : selected;
+
+  workspace.findInFolder('', query);
+}
+
 /** The "Recent files" item with its sub-menu (disabled when empty). */
 function recentMenuItem() {
   const recent = getSetting('recentFiles');
@@ -1004,6 +1049,8 @@ function fileMenuItems() {
     menuItem('New window', 'Shift+N', startNewWindow),
     menuItem('Open…', 'O', openDialog),
     recentMenuItem(),
+    menuItem('Open folder…', 'Shift+O', () => workspace.chooseFolder()),
+    recentFoldersMenuItem(),
     { separator: true },
     menuItem('Save', 'S', () => saveTab(activeTab)),
     menuItem('Save as…', 'Shift+S', () => {
@@ -1024,6 +1071,14 @@ function fileMenuItems() {
     menuItem('Find…', 'F', () => openFind()),
     menuItem('Replace…', 'H', () => openFind({ showReplace: true })),
     menuItem('Find all', 'Shift+F', () => openFind({ shouldShowPanel: true })),
+    menuItem('Find in files…', 'Shift+H', findInFiles, {
+      isDisabled: !workspace.hasFolder,
+    }),
+    { separator: true },
+    menuItem('Show or hide folder pane', 'Shift+E', () => workspace.toggle()),
+    menuItem('Close folder', '', () => workspace.closeFolder(), {
+      isDisabled: !workspace.hasFolder,
+    }),
     { separator: true },
     menuItem('Copy rendered HTML', '', copyRenderedHTML),
     menuItem('Export to PDF…', 'P', exportPdf),
@@ -1103,6 +1158,68 @@ function settingsMenuItems() {
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+const workspace = createWorkspace({
+  openPath: (path, options) => openPath(path, options),
+  openPathAt: (target) => openPathAt(target),
+  relocateTabs: (from, to) => relocateTabs(from, to),
+  getOpenText: (path) => {
+    const tab = tabs.find((candidate) => candidate.path === path);
+
+    return tab ? tab.editor.value : null;
+  },
+  unsavedUnder: (path) => {
+    return tabs
+      .filter((tab) => tab.isDirty && tab.path !== '')
+      .filter((tab) => isAtOrInside(tab.path, path))
+      .map((tab) => tab.name);
+  },
+  getActivePath: () => (activeTab ? activeTab.path : ''),
+});
+
+/**
+ * Opens a file and selects a range of its text (a Find in files result).
+ */
+async function openPathAt({ path, start, end }) {
+  const tab = await openPath(path);
+
+  if (!tab) {
+    return;
+  }
+
+  if (getSetting('viewMode') === 'preview') {
+    setSetting('viewMode', 'split');
+  }
+
+  tab.editor.select(start, end);
+  tab.editor.focus();
+}
+
+/** A file or folder was renamed or moved: open documents follow it. */
+function relocateTabs(from, to) {
+  for (const tab of tabs) {
+    if (tab.path !== '' && isAtOrInside(tab.path, from)) {
+      tab.path = renamedPath(tab.path, from, to);
+      tab.externalState = '';
+      refreshGitBase(tab);
+    }
+  }
+
+  const recent = getSetting('recentFiles').map((path) => {
+    return renamedPath(path, from, to);
+  });
+
+  setSetting('recentFiles', [...new Set(recent)]);
+  renderTabBar();
+  renderPreview();
+  updateBanner();
+  updateWindowTitle();
+  saveSession();
+
+  if (activeTab) {
+    workspace.setActivePath(activeTab.path);
+  }
+}
+
 /** Opens the find bar, switching away from preview-only mode first. */
 function openFind(options) {
   finder.open(options);
@@ -1142,6 +1259,9 @@ async function startNewWindow() {
 }
 
 const SHORTCUTS = [
+  { key: 'e', shift: true, run: () => workspace.toggle() },
+  { key: 'o', shift: true, run: () => workspace.chooseFolder() },
+  { key: 'h', shift: true, run: findInFiles },
   { key: 'n', shift: true, run: startNewWindow },
   { key: 'p', run: exportPdf },
   { key: 'f', run: () => openFind() },
@@ -1298,6 +1418,14 @@ function buildChrome() {
 
   elements.themeButton.addEventListener('click', cycleTheme);
 
+  elements.sidebarButton.innerHTML = iconSVG('sidebar');
+  elements.sidebarButton.addEventListener('click', () => workspace.toggle());
+  document.getElementById('sidebar-slot').append(
+    workspace.elements.sidebar,
+    workspace.elements.splitter,
+  );
+  document.getElementById('find-panel-slot').append(workspace.elements.search);
+
   elements.editorPane.append(finder.elements.bar);
   document.getElementById('find-panel-slot').append(finder.elements.panel);
 
@@ -1316,7 +1444,17 @@ async function restoreSession() {
   const isFresh = await isNewWindow();
   const activeFile = isFresh ? '' : getSetting('activeFile');
   const saved = isFresh ? [] : getSetting('openFiles');
-  const paths = [...saved, ...(await startupFiles())];
+
+  // A folder named on the command line becomes the workspace.
+  const startup = await startupFiles();
+  const startupFolders = [];
+  const startupFilePaths = [];
+
+  for (const path of startup) {
+    (await isFolder(path) ? startupFolders : startupFilePaths).push(path);
+  }
+
+  const paths = [...saved, ...startupFilePaths];
 
   for (const path of new Set(paths)) {
     if (await statFile(path)) {
@@ -1332,6 +1470,8 @@ async function restoreSession() {
   if (tabs.length === 0) {
     newDocument(WELCOME_TEXT);
   }
+
+  return startupFolders[0] || '';
 }
 
 async function start() {
@@ -1361,7 +1501,13 @@ async function start() {
     }
   });
 
-  await restoreSession();
+  const startupFolder = await restoreSession();
+
+  await workspace.restore();
+
+  if (startupFolder !== '') {
+    await workspace.openFolder(startupFolder);
+  }
 }
 
 start();

@@ -13,6 +13,7 @@
     <div id="app">
       <header class="titlebar">
         <button class="icon-button" id="menu-button" type="button" title="Menu" aria-label="Menu" aria-haspopup="menu" aria-expanded="false"></button>
+        <button class="icon-button" id="sidebar-button" type="button" title="Show or hide the folder pane" aria-label="Show or hide the folder pane"></button>
         <div class="tabs" id="tabs" role="tablist" aria-label="Open documents"></div>
         <button class="icon-button" id="new-tab" type="button" title="New document" aria-label="New document"></button>
         <div class="spacer"></div>
@@ -25,11 +26,15 @@
       <div class="toolbar" id="toolbar"></div>
       <div class="banner" id="banner" role="alert" hidden></div>
 
-      <main class="workspace" id="workspace" data-mode="split">
-        <section class="pane pane-editor" id="editor-pane" aria-label="Editor"></section>
-        <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panes" tabindex="0"></div>
-        <section class="pane pane-preview" id="preview-pane" aria-label="Preview"></section>
-      </main>
+      <div class="body" id="body">
+        <div id="sidebar-slot" class="sidebar-slot"></div>
+
+        <main class="workspace" id="workspace" data-mode="split">
+          <section class="pane pane-editor" id="editor-pane" aria-label="Editor"></section>
+          <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panes" tabindex="0"></div>
+          <section class="pane pane-preview" id="preview-pane" aria-label="Preview"></section>
+        </main>
+      </div>
 
       <div id="find-panel-slot"></div>
 

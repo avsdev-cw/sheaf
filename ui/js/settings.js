@@ -21,6 +21,13 @@ const DEFAULTS = {
   syncScroll: true,
   // 'a4', 'wide' or 'full': how wide the text column may grow (see below)
   paneWidth: 'a4',
+  // the folder shown in the sidebar ('' for none), and the sidebar's state
+  workspaceFolder: '',
+  sidebarOpen: false,
+  sidebarWidth: 260,
+  showAllFiles: false,
+  // recently opened folders, newest first
+  recentFolders: [],
   // recently opened or saved files, newest first
   recentFiles: [],
   // paths of the documents that were open when the app last closed

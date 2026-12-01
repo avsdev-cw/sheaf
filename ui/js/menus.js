@@ -200,6 +200,37 @@ export function openMenu(anchor, items, align = 'left') {
   closeOpenMenu = close;
 }
 
+// A hidden, zero-size element that a context menu is opened from.
+let pointAnchor = null;
+
+/**
+ * Opens a menu at a point on the screen (for a right-click), kept inside the
+ * window. `items` are as for `openMenu`.
+ */
+export function openContextMenu(x, y, items) {
+  if (!pointAnchor) {
+    pointAnchor = document.createElement('div');
+    pointAnchor.style.cssText = 'position:fixed;width:0;height:0;';
+    document.body.append(pointAnchor);
+  }
+
+  pointAnchor.style.left = `${x}px`;
+  pointAnchor.style.top = `${y - 4}px`;
+  openMenu(pointAnchor, items, 'left');
+
+  const box = openMenuElement.getBoundingClientRect();
+  const overflowRight = box.right - window.innerWidth + 8;
+  const overflowBottom = box.bottom - window.innerHeight + 8;
+
+  if (overflowRight > 0) {
+    openMenuElement.style.left = `${Math.max(box.left - overflowRight, 0)}px`;
+  }
+
+  if (overflowBottom > 0) {
+    openMenuElement.style.top = `${Math.max(box.top - overflowBottom, 0)}px`;
+  }
+}
+
 /** Reports whether a menu is open. */
 export function isMenuOpen() {
   return openMenuElement !== null;

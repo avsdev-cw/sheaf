@@ -273,6 +273,17 @@ export async function listDir(path) {
   return tauri.core.invoke('list_dir', { path });
 }
 
+/** True if `path` is a folder that can be listed. */
+export async function isFolder(path) {
+  try {
+    await listDir(path);
+
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
 /** Creates a new empty file; fails if something is already there. */
 export async function createFile(path) {
   if (!isNative) {
@@ -333,9 +344,16 @@ export async function trashPath(path) {
 export async function findTextFiles(root, limit) {
   if (!isNative) {
     const pattern = /\.(md|markdown|mdown|mkd|txt)$/i;
+    const skipped = ['node_modules', 'target', 'dist'];
+    const isSkipped = (name) => name.startsWith('.') || skipped.includes(name);
 
     return [...memoryFiles.keys()]
       .filter((path) => path.startsWith(`${root}/`) && pattern.test(path))
+      .filter((path) => {
+        const folders = path.slice(root.length + 1).split('/').slice(0, -1);
+
+        return !folders.some(isSkipped);
+      })
       .sort()
       .slice(0, limit);
   }

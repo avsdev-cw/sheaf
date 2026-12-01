@@ -6,7 +6,7 @@ const MAX_SHOWN = 2000;
 const MAX_LINE_CHARS = 240;
 
 /** A line of text with the matched part highlighted. */
-function createLineText(item) {
+export function createLineText(item) {
   const line = document.createElement('span');
   line.className = 'result-text';
 

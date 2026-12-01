@@ -3,6 +3,9 @@
 // Each icon is the inner markup of a 24x24 SVG that is drawn with the current
 // text colour, so icons follow the theme automatically.
 
+const FOLDER_OUTLINE =
+  '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>';
+
 const ICON_PATHS = {
   newFile:
     '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>' +
@@ -16,6 +19,18 @@ const ICON_PATHS = {
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  folder: FOLDER_OUTLINE,
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  filePlus:
+    '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M12 11v6M9 14h6"/>',
+  folderPlus: FOLDER_OUTLINE + '<path d="M12 10v6M9 13h6"/>',
+  refresh:
+    '<path d="M20 11a8 8 0 0 0-14-4M4 5v4h4"/><path d="M4 13a8 8 0 0 0 14 4M20 19v-4h-4"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l5 5"/>',
+  more:
+    '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/>' +
+    '<circle cx="19" cy="12" r="1.5"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   chevronRight: '<path d="M9 6l6 6-6 6"/>',
   chevronDown: '<path d="M6 9l6 6 6-6"/>',
   arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',

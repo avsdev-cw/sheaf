@@ -23,6 +23,10 @@ There is no Electron and no bundled browser.
   | CommonMark + Tables | Pipe tables |
   | GitHub Flavored | Tables, strikethrough, task lists, autolinks, alerts, heading ids |
   | Extended | GFM plus footnotes, definition lists, sub/superscript, highlight, inserted text, abbreviations, emoji, front matter, `[TOC]` |
+- **Folder pane** (Open Folder, or give a folder on the command line): a file
+  tree where files open with a click, and can be created, renamed, moved by
+  dragging, deleted to the trash, and shown in the file manager; **Find in
+  files** searches the whole folder. Open documents follow renames and moves.
 - **Find and replace** with match case, whole word and regular expressions
   (including `$1` groups), plus **Find all** in a results panel
 - **Export to PDF** (Ctrl/Cmd+P): the rendered document on A4 pages, always in
@@ -92,6 +96,10 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl/Cmd+1 to 9 | Go to tab |
 | Ctrl/Cmd+P | Export to PDF (print dialog) |
+| Ctrl/Cmd+Shift+O | Open a folder |
+| Ctrl/Cmd+Shift+E | Show or hide the folder pane |
+| Ctrl/Cmd+Shift+H | Find in files |
+| In the folder pane | Arrows move, Enter opens, F2 renames, Delete trashes |
 | Ctrl/Cmd+F | Find (selected text becomes the query) |
 | Ctrl/Cmd+H | Find and replace |
 | Ctrl/Cmd+Shift+F | Find all, listed in a panel at the bottom |
@@ -117,6 +125,8 @@ since that would misplace the caret.
 
 - PDF export uses the system print dialog. It is expected to work on Windows
   and Linux; on macOS the webview's print support is less certain.
+- Several windows share one set of settings, and the last window to close
+  decides which documents are restored next time.
 - Files must be UTF-8. A leading byte order mark is removed.
 - The git margin compares with `HEAD` and needs `git` on the `PATH`.
 - On macOS, opening a file from Finder with "Open with" is not handled yet;
