@@ -960,3 +960,73 @@ button {
 .search-count {
   color: var(--fg-muted);
 }
+
+/* ---------- Command palette ---------- */
+
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.palette {
+  width: min(560px, calc(100vw - 32px));
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.palette-input {
+  width: 100%;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--fg);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  outline: none;
+}
+
+.palette-list {
+  max-height: min(50vh, 360px);
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette-row,
+.palette-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.palette-row {
+  cursor: pointer;
+}
+
+.palette-row.is-selected {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.palette-keys,
+.palette-hint {
+  color: var(--fg-muted);
+}
+
+.palette-row.is-selected .palette-keys {
+  color: inherit;
+  opacity: 0.8;
+}

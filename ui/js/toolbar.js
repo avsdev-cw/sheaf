@@ -51,6 +51,11 @@ const GROUPS = [
   ],
 ];
 
+/** The formatting actions on the toolbar, for the command palette. */
+export const FORMAT_ACTIONS = GROUPS.flat()
+  .filter((definition) => !['undo', 'redo'].includes(definition.command))
+  .map(({ command, title, shortcut }) => ({ command, title, shortcut }));
+
 function createButton(definition, onCommand) {
   const button = document.createElement('button');
   const shortcut = definition.shortcut

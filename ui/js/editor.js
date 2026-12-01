@@ -218,6 +218,20 @@ export class Editor extends EventTarget {
     this.#scrollCaretIntoView();
   }
 
+  /** Puts the caret at the start of a line (counted from 1) and shows it. */
+  goToLine(line) {
+    const lines = this.#input.value.split('\n');
+    const target = Math.min(Math.max(line, 1), lines.length);
+    let offset = 0;
+
+    for (let index = 0; index < target - 1; index++) {
+      offset += lines[index].length + 1;
+    }
+
+    this.focus();
+    this.select(offset, offset);
+  }
+
   undo() {
     this.focus();
     document.execCommand('undo');

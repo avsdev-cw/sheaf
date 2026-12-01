@@ -22,6 +22,8 @@ import {
 } from './platform.js';
 import { buildHtmlDocument, usedVariables } from './htmlexport.js';
 import { parse } from './markdown.js';
+import { FLAVORS } from './mdflavors.js';
+import { openPalette } from './palette.js';
 import { Preview } from './preview.js';
 import { sanitizeHTML } from './sanitize.js';
 import {
@@ -34,7 +36,7 @@ import {
 import { StatusBar } from './statusbar.js';
 import { Tab } from './tab.js';
 import { setTaskState } from './format.js';
-import { MOD_LABEL, buildToolbar } from './toolbar.js';
+import { FORMAT_ACTIONS, MOD_LABEL, buildToolbar } from './toolbar.js';
 import { createFinder } from './finder.js';
 import { isAtOrInside, renamedPath } from './filetree.js';
 import { addRecent, removeRecent } from './recent.js';
@@ -1139,6 +1141,95 @@ function fileMenuItems() {
   ];
 }
 
+// ---------- Command palette ----------
+
+/** Turns an item of the File menu into a palette command, or null. */
+function paletteEntry(item) {
+  if (item.separator || item.submenu || item.isDisabled || !item.action) {
+    return null;
+  }
+
+  return { label: item.label, shortcut: item.shortcut, action: item.action };
+}
+
+/** Every command the palette offers, built from the menus and toolbar. */
+function paletteCommands() {
+  const fromMenu = fileMenuItems().map(paletteEntry).filter(Boolean);
+
+  const formatting = FORMAT_ACTIONS.map((action) => ({
+    label: `Format: ${action.title}`,
+    shortcut: action.shortcut ? `${MOD_LABEL}${action.shortcut}` : '',
+    action: () => runFormat(action.command),
+  }));
+
+  const views = [
+    ['editor', 'Editor only'],
+    ['split', 'Side by side'],
+    ['preview', 'Preview only'],
+  ].map(([mode, label]) => ({
+    label: `View: ${label}`,
+    shortcut: '',
+    action: () => setSetting('viewMode', mode),
+  }));
+
+  const flavours = Object.entries(FLAVORS).map(([id, flavour]) => ({
+    label: `Markdown flavour: ${flavour.label}`,
+    shortcut: '',
+    action: () => {
+      activeTab.flavor = id;
+      updateStatus();
+      renderPreview();
+    },
+  }));
+
+  const toggles = [
+    ['Word wrap', 'wordWrap'],
+    ['Line numbers', 'lineNumbers'],
+    ['Version control margin', 'gitMargin'],
+    ['Synchronised scrolling', 'syncScroll'],
+  ].map(([label, name]) => ({
+    label: `Toggle: ${label}`,
+    shortcut: '',
+    action: () => setSetting(name, !getSetting(name)),
+  }));
+
+  const settings = [
+    { label: 'Switch theme', shortcut: '', action: cycleTheme },
+    { label: 'Go to line…', shortcut: `${MOD_LABEL}G`, action: goToLinePrompt },
+    { label: 'Rulers…', shortcut: '', action: editRulers },
+    ...Object.entries(PANE_WIDTHS).map(([id, { label }]) => ({
+      label: `Text width: ${label}`,
+      shortcut: '',
+      action: () => setSetting('paneWidth', id),
+    })),
+  ];
+
+  return [
+    ...fromMenu,
+    ...formatting,
+    ...views,
+    ...flavours,
+    ...toggles,
+    ...settings,
+  ];
+}
+
+function showPalette(initial = '') {
+  if (!activeTab) {
+    return;
+  }
+
+  openPalette({
+    commands: paletteCommands(),
+    initial,
+    onGoToLine: (line) => activeTab.editor.goToLine(line),
+  });
+}
+
+function goToLinePrompt() {
+  showPalette(':');
+}
+
 async function editRulers() {
   const answer = await askText({
     title: 'Rulers',
@@ -1313,6 +1404,8 @@ async function startNewWindow() {
 }
 
 const SHORTCUTS = [
+  { key: 'p', shift: true, run: () => showPalette() },
+  { key: 'g', run: goToLinePrompt },
   { key: 'e', shift: true, run: () => workspace.toggle() },
   { key: 'o', shift: true, run: () => workspace.chooseFolder() },
   { key: 'h', shift: true, run: findInFiles },
