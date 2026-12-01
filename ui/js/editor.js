@@ -16,7 +16,7 @@
 // <mark>. That never changes the row's text, only its markup.
 
 import { diffLines, summariseDiff } from './diff.js';
-import { applyFormat } from './format.js';
+import { applyFormat, wrapTypedKey } from './format.js';
 import { highlightMarkdown } from './mdhighlight.js';
 
 // ---------- Constants ----------
@@ -394,6 +394,12 @@ export class Editor extends EventTarget {
       return;
     }
 
+    if (!hasModifier && this.#wrapTypedKey(event.key)) {
+      event.preventDefault();
+
+      return;
+    }
+
     const isPlainEnter =
       event.key === 'Enter' && !hasModifier && !event.shiftKey;
     if (isPlainEnter && this.#continueList()) {
@@ -404,6 +410,22 @@ export class Editor extends EventTarget {
     requestAnimationFrame(() => {
       this.#scrollCaretIntoView();
     });
+  }
+
+  /** Typing a marker over a selection wraps it. True if it did. */
+  #wrapTypedKey(key) {
+    const { selectionStart, selectionEnd, value } = this.#input;
+    const edit = wrapTypedKey(value, selectionStart, selectionEnd, key);
+
+    if (!edit) {
+      return false;
+    }
+
+    this.#replaceRange(edit.from, edit.to, edit.insert);
+    this.#input.setSelectionRange(edit.selectStart, edit.selectEnd);
+    this.#emitCursor();
+
+    return true;
   }
 
   /** Tab and Shift+Tab: indent or outdent the selected lines. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { applyFormat, setTaskState } from '../ui/js/format.js';
+import { applyFormat, setTaskState, wrapTypedKey } from '../ui/js/format.js';
 
 /** Applies a command and returns the resulting text with `[` `]` marking the selection. */
 function run(command, before) {
@@ -100,4 +100,39 @@ test('setTaskState refuses a line without a task box', () => {
   assert.equal(setTaskState('- plain\n[ ] not a list', 0, true), null);
   assert.equal(setTaskState('- plain\n[ ] not a list', 1, true), null);
   assert.equal(setTaskState('- [ ] a', 5, true), null);
+});
+
+test('format: list and quote buttons work on a blank line', () => {
+  const bullet = applyFormat('bullet', '', 0, 0);
+  assert.equal(bullet.insert, '- ');
+  assert.equal(bullet.selectStart, 2);
+
+  const numbered = applyFormat('numbered', 'a\n\n', 2, 2);
+  assert.equal(numbered.insert, '1. ');
+
+  const quote = applyFormat('quote', 'a\n\nb', 2, 2);
+  assert.equal(quote.insert, '> ');
+  assert.equal(quote.selectEnd, 4);
+});
+
+test('format: a second click on a bare marker removes it', () => {
+  const edit = applyFormat('bullet', '- ', 2, 2);
+
+  assert.equal(edit.insert, '');
+});
+
+test('format: typing a marker over a selection wraps it', () => {
+  const star = wrapTypedKey('say hello now', 4, 9, '*');
+  assert.equal(star.insert, '*hello*');
+  assert.equal(star.selectStart, 5);
+  assert.equal(star.selectEnd, 10);
+
+  const bracket = wrapTypedKey('abc', 0, 3, '(');
+  assert.equal(bracket.insert, '(abc)');
+});
+
+test('format: typing over nothing, or a plain letter, does not wrap', () => {
+  assert.equal(wrapTypedKey('abc', 1, 1, '*'), null);
+  assert.equal(wrapTypedKey('abc', 0, 3, 'x'), null);
+  assert.equal(wrapTypedKey('abc', 0, 3, 'constructor'), null);
 });

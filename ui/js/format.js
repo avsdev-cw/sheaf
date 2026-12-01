@@ -152,12 +152,36 @@ function transformLines(text, start, end, transform) {
   return createEdit(from, to, insert, from, from + insert.length);
 }
 
+/**
+ * Starts a list or quote on blank lines: every selected line is blank, so
+ * there is nothing to toggle. The caret ends up after the marker.
+ */
+function startOnBlankLines(text, start, end, marker) {
+  const { from, to } = lineRange(text, start, end);
+  const lines = text.slice(from, to).split('\n');
+  const insert = lines.map((line) => line + marker).join('\n');
+  const caret = from + insert.length;
+
+  return createEdit(from, to, insert, caret, caret);
+}
+
+/** Reports whether the selected lines are all blank. */
+function isBlankBlock(text, start, end) {
+  const { from, to } = lineRange(text, start, end);
+
+  return text.slice(from, to).trim() === '';
+}
+
 function stripListMarker(line) {
   return line.replace(LIST_MARKER, '$1');
 }
 
 /** Toggles a list style on the selected lines. `markerFor(n)` is the marker. */
 function toggleList(text, start, end, markerFor, hasMarker) {
+  if (isBlankBlock(text, start, end)) {
+    return startOnBlankLines(text, start, end, markerFor(1));
+  }
+
   return transformLines(text, start, end, (lines) => {
     const content = lines.filter((line) => line.trim() !== '');
     const allMarked = content.length > 0 && content.every(hasMarker);
@@ -183,6 +207,10 @@ function toggleList(text, start, end, markerFor, hasMarker) {
 }
 
 function toggleQuote(text, start, end) {
+  if (isBlankBlock(text, start, end)) {
+    return startOnBlankLines(text, start, end, '> ');
+  }
+
   return transformLines(text, start, end, (lines) => {
     const content = lines.filter((line) => line.trim() !== '');
     const allQuoted =
@@ -314,6 +342,37 @@ export function applyFormat(command, text, selectionStart, selectionEnd) {
   const handler = COMMANDS[command];
 
   return handler ? handler(text, selectionStart, selectionEnd) : null;
+}
+
+// Typing one of these keys over a selection wraps it instead of replacing it.
+const WRAP_KEYS = {
+  '*': ['*', '*'],
+  _: ['_', '_'],
+  '`': ['`', '`'],
+  '~': ['~', '~'],
+  '"': ['"', '"'],
+  '(': ['(', ')'],
+  '[': ['[', ']'],
+  '{': ['{', '}'],
+};
+
+/**
+ * Computes the edit for typing `key` over a selection, which wraps the
+ * selection and keeps it selected (so typing `*` twice makes bold). Returns
+ * null if nothing is selected or the key is not a wrapping key.
+ */
+export function wrapTypedKey(text, start, end, key) {
+  const pair = Object.hasOwn(WRAP_KEYS, key) ? WRAP_KEYS[key] : null;
+
+  if (!pair || start === end) {
+    return null;
+  }
+
+  const [open, close] = pair;
+  const insert = open + text.slice(start, end) + close;
+  const selectStart = start + open.length;
+
+  return createEdit(start, end, insert, selectStart, selectStart + end - start);
 }
 
 // A list item that starts with a task box: `- [ ]`, `* [x]`, `1. [X]`.
