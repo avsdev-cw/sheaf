@@ -6,9 +6,11 @@ import {
   directoryName,
   fileName,
   gitHeadContent,
+  isNewWindow,
   onCloseRequested,
   onFilesDropped,
   openExternal,
+  openNewWindow,
   pickOpenFiles,
   pickSaveFile,
   readFile,
@@ -999,6 +1001,7 @@ function fileMenuItems() {
 
   return [
     menuItem('New', 'N', () => newDocument()),
+    menuItem('New window', 'Shift+N', startNewWindow),
     menuItem('Open…', 'O', openDialog),
     recentMenuItem(),
     { separator: true },
@@ -1129,7 +1132,17 @@ function toggleTask({ line, isChecked }) {
   editor.replaceText(edit.from, edit.to, edit.insert);
 }
 
+/** Starts another, independent copy of the application. */
+async function startNewWindow() {
+  try {
+    await openNewWindow();
+  } catch (err) {
+    showToast(`Could not open a new window: ${err}`);
+  }
+}
+
 const SHORTCUTS = [
+  { key: 'n', shift: true, run: startNewWindow },
   { key: 'p', run: exportPdf },
   { key: 'f', run: () => openFind() },
   { key: 'h', run: () => openFind({ showReplace: true }) },
@@ -1297,9 +1310,13 @@ function buildChrome() {
 }
 
 async function restoreSession() {
-  // Opening files changes the saved session, so read it first.
-  const activeFile = getSetting('activeFile');
-  const paths = [...getSetting('openFiles'), ...(await startupFiles())];
+  // Opening files changes the saved session, so read it first. A window made
+  // with "New window" starts empty (apart from files named when it started),
+  // because the first window still has the saved session open.
+  const isFresh = await isNewWindow();
+  const activeFile = isFresh ? '' : getSetting('activeFile');
+  const saved = isFresh ? [] : getSetting('openFiles');
+  const paths = [...saved, ...(await startupFiles())];
 
   for (const path of new Set(paths)) {
     if (await statFile(path)) {

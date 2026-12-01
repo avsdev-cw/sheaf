@@ -271,16 +271,12 @@ fn new_window() -> Result<(), String> {
     let program = std::env::current_exe()
         .map_err(|err| format!("cannot find the program: {}", err))?;
 
-    let mut command = Command::new(program);
-    command.arg(NEW_WINDOW_FLAG);
-    detach(&mut command);
-
-    let mut child = command
+    let mut child = launcher(&program)
         .spawn()
         .map_err(|err| format!("cannot start a new window: {}", err))?;
 
-    // Collect the exit status when the new window closes, so that it does
-    // not stay behind as a zombie process while this one is running.
+    // Collect the exit status of the launcher (which ends at once), so that
+    // it does not stay behind as a zombie process.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -288,23 +284,36 @@ fn new_window() -> Result<(), String> {
     Ok(())
 }
 
-/// Puts the child in its own process group, so that closing the terminal or
-/// the parent does not take it down.
+/// A command that starts the program completely detached from this process.
+///
+/// On Unix a shell starts it in the background and exits, which leaves the
+/// new window as an ordinary process of its own (its parent is `init`), not a
+/// child of this one.
 #[cfg(unix)]
-fn detach(command: &mut Command) {
-    use std::os::unix::process::CommandExt;
+fn launcher(program: &Path) -> Command {
+    let mut command = Command::new("sh");
+    let script = format!(
+        "exec \"$0\" {} </dev/null >/dev/null 2>&1 &",
+        NEW_WINDOW_FLAG
+    );
 
-    command.process_group(0);
+    command.arg("-c").arg(script).arg(program);
+
+    command
 }
 
 #[cfg(windows)]
-fn detach(command: &mut Command) {
+fn launcher(program: &Path) -> Command {
     use std::os::windows::process::CommandExt;
 
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
+    let mut command = Command::new(program);
+    command.arg(NEW_WINDOW_FLAG);
     command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+
+    command
 }
 
 // ---------- Start-up ----------

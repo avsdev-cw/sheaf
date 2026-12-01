@@ -85,6 +85,7 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Shortcut | Action |
 | --- | --- |
 | Ctrl/Cmd+N, O, S | New, Open, Save |
+| Ctrl/Cmd+Shift+N | New window (a separate copy of the app that starts empty) |
 | Ctrl/Cmd+Shift+S | Save As |
 | Ctrl/Cmd+R, F5 | Reload from disk |
 | Ctrl/Cmd+W | Close tab |

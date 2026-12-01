@@ -57,6 +57,70 @@ function memoryWrite(path, content) {
   return modified;
 }
 
+// Folders in the fake file system: every folder that holds a file exists, and
+// empty folders are remembered here.
+const memoryFolders = new Set();
+
+function memoryChildren(folder) {
+  const prefix = folder.endsWith('/') ? folder : `${folder}/`;
+  const children = new Map();
+
+  const note = (path, isFolder, modified) => {
+    if (!path.startsWith(prefix) || path === prefix) {
+      return;
+    }
+
+    const rest = path.slice(prefix.length);
+    const [name] = rest.split('/');
+    const isDir = isFolder || rest.includes('/');
+
+    if (!children.has(name) || isDir) {
+      children.set(name, { name, isDir, modified });
+    }
+  };
+
+  for (const [path, file] of memoryFiles) {
+    note(path, false, file.modified);
+  }
+
+  for (const path of memoryFolders) {
+    note(path, true, 0);
+  }
+
+  return [...children.values()];
+}
+
+function memoryExists(path) {
+  return memoryFiles.has(path) || memoryIsFolder(path);
+}
+
+function memoryIsFolder(path) {
+  return memoryFolders.has(path) || memoryChildren(path).length > 0;
+}
+
+/** Moves every file and folder at or under `from` to `to` (null: delete). */
+function memoryMove(from, to) {
+  for (const [path, file] of [...memoryFiles]) {
+    if (path === from || path.startsWith(`${from}/`)) {
+      memoryFiles.delete(path);
+
+      if (to !== null) {
+        memoryFiles.set(to + path.slice(from.length), file);
+      }
+    }
+  }
+
+  for (const path of [...memoryFolders]) {
+    if (path === from || path.startsWith(`${from}/`)) {
+      memoryFolders.delete(path);
+
+      if (to !== null) {
+        memoryFolders.add(to + path.slice(from.length));
+      }
+    }
+  }
+}
+
 /** For tests in a browser: create or change a file in the fake file system. */
 export function setMemoryFile(path, content) {
   return memoryWrite(path, content);
@@ -192,4 +256,129 @@ export async function onFilesDropped(handler) {
       handler(event.payload.paths);
     }
   });
+}
+
+// ---------- Folders ----------
+
+/** Lists a folder: `[{ name, isDir, modified }]`, in no particular order. */
+export async function listDir(path) {
+  if (!isNative) {
+    if (!memoryIsFolder(path)) {
+      throw new Error(`cannot list ${path}: no such folder`);
+    }
+
+    return memoryChildren(path);
+  }
+
+  return tauri.core.invoke('list_dir', { path });
+}
+
+/** Creates a new empty file; fails if something is already there. */
+export async function createFile(path) {
+  if (!isNative) {
+    if (memoryExists(path)) {
+      throw new Error(`cannot create ${path}: it already exists`);
+    }
+
+    memoryWrite(path, '');
+
+    return;
+  }
+
+  await tauri.core.invoke('create_file', { path });
+}
+
+/** Creates a new folder; fails if something is already there. */
+export async function createFolder(path) {
+  if (!isNative) {
+    if (memoryExists(path)) {
+      throw new Error(`cannot create ${path}: it already exists`);
+    }
+
+    memoryFolders.add(path);
+
+    return;
+  }
+
+  await tauri.core.invoke('create_dir', { path });
+}
+
+/** Renames or moves a file or folder; never replaces an existing one. */
+export async function renamePath(from, to) {
+  if (!isNative) {
+    if (memoryExists(to)) {
+      throw new Error(`${to} already exists`);
+    }
+
+    memoryMove(from, to);
+
+    return;
+  }
+
+  await tauri.core.invoke('rename_path', { from, to });
+}
+
+/** Moves a file or folder to the trash. */
+export async function trashPath(path) {
+  if (!isNative) {
+    memoryMove(path, null);
+
+    return;
+  }
+
+  await tauri.core.invoke('trash_path', { path });
+}
+
+/** The Markdown and text files under a folder, for searching them. */
+export async function findTextFiles(root, limit) {
+  if (!isNative) {
+    const pattern = /\.(md|markdown|mdown|mkd|txt)$/i;
+
+    return [...memoryFiles.keys()]
+      .filter((path) => path.startsWith(`${root}/`) && pattern.test(path))
+      .sort()
+      .slice(0, limit);
+  }
+
+  return tauri.core.invoke('find_text_files', { root, limit });
+}
+
+/** Shows the Open Folder dialog; null if cancelled. */
+export async function pickFolder() {
+  if (!isNative) {
+    return window.__SHEAF_FOLDER__ || null;
+  }
+
+  return tauri.core.invoke('pick_folder');
+}
+
+/** Shows a file or folder in the system file manager. */
+export async function revealPath(path) {
+  if (!isNative) {
+    return;
+  }
+
+  await tauri.core.invoke('reveal_path', { path });
+}
+
+// ---------- Windows ----------
+
+/** True if this instance was started by "New window" and should start empty. */
+export async function isNewWindow() {
+  if (!isNative) {
+    return new URLSearchParams(window.location.search).has('new');
+  }
+
+  return tauri.core.invoke('is_new_window');
+}
+
+/** Starts another, independent copy of the application. */
+export async function openNewWindow() {
+  if (!isNative) {
+    window.open('?new', '_blank');
+
+    return;
+  }
+
+  await tauri.core.invoke('new_window');
 }

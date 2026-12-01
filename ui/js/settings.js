@@ -54,9 +54,25 @@ function load() {
   }
 }
 
-function save() {
+/** The settings as stored by any window, or {} if there are none. */
+function readStored() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  } catch (err) {
+    return {};
+  }
+}
+
+/**
+ * Saves one setting. Several windows (separate processes) share the stored
+ * settings, so only this setting is written over what is stored, instead of
+ * all of them, which would undo changes made in another window.
+ */
+function save(name) {
+  try {
+    const stored = { ...readStored(), [name]: current[name] };
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
   } catch (err) {
     // Storage may be unavailable or full; settings then last for the session.
   }
@@ -72,7 +88,7 @@ export function getSetting(name) {
 /** Changes one setting, saves it and tells the listeners. */
 export function setSetting(name, value) {
   current = { ...current, [name]: value };
-  save();
+  save(name);
 
   for (const listener of listeners) {
     listener(name, value);
