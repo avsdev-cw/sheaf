@@ -12,6 +12,7 @@ import {
   revealPath,
   trashPath,
 } from './platform.js';
+import { OutlinePanel, currentHeading, extractHeadings } from './outline.js';
 import { addRecent } from './recent.js';
 import { SearchPanel } from './searchpanel.js';
 import { getSetting, setSetting } from './settings.js';
@@ -30,7 +31,8 @@ function messageOf(err) {
  *
  * `app` supplies what only the application knows: `openPath(path)`,
  * `openPathAt({ path, start, end })`, `relocateTabs(from, to)`,
- * `getOpenText(path)`, `unsavedUnder(path)` (names of open documents with
+ * `goToLine(line)`, `refreshOutline()`, `getOpenText(path)`,
+ * `unsavedUnder(path)` (names of open documents with
  * unsaved changes at or below a path) and `getActivePath()`.
  */
 export function createWorkspace(app) {
@@ -52,6 +54,33 @@ export function createWorkspace(app) {
     getOpenText: (path) => app.getOpenText(path),
   });
 
+  const outline = new OutlinePanel({
+    onSelect: (line) => app.goToLine(line),
+  });
+
+  // The sidebar has two views, switched by a pair of tabs at the top.
+  const shell = document.createElement('div');
+  const tabs = document.createElement('div');
+  const viewButtons = {};
+
+  shell.className = 'sidebar-shell';
+  tabs.className = 'sidebar-tabs';
+  tabs.setAttribute('role', 'tablist');
+
+  for (const [view, label] of [['files', 'Files'], ['outline', 'Outline']]) {
+    const button = document.createElement('button');
+
+    button.type = 'button';
+    button.className = 'sidebar-tab';
+    button.textContent = label;
+    button.setAttribute('role', 'tab');
+    button.addEventListener('click', () => showView(view));
+    viewButtons[view] = button;
+    tabs.append(button);
+  }
+
+  shell.append(tabs, sidebar.element, outline.element);
+
   const splitter = document.createElement('div');
 
   splitter.className = 'splitter sidebar-splitter';
@@ -64,20 +93,41 @@ export function createWorkspace(app) {
 
   function applyLayout() {
     const isOpen = getSetting('sidebarOpen');
+    const view = getSetting('sidebarView');
 
-    sidebar.element.hidden = !isOpen;
+    shell.hidden = !isOpen;
     splitter.hidden = !isOpen;
-    sidebar.element.style.width = `${getSetting('sidebarWidth')}px`;
+    shell.style.width = `${getSetting('sidebarWidth')}px`;
+
+    sidebar.element.hidden = view !== 'files';
+    outline.element.hidden = view !== 'outline';
+
+    for (const [name, button] of Object.entries(viewButtons)) {
+      button.setAttribute('aria-selected', String(name === view));
+      button.classList.toggle('is-active', name === view);
+    }
   }
 
   /** Shows or hides the sidebar. */
   function toggle() {
     setSetting('sidebarOpen', !getSetting('sidebarOpen'));
     applyLayout();
+    app.refreshOutline();
+  }
 
-    if (getSetting('sidebarOpen') && sidebar.root === '') {
-      chooseFolder();
-    }
+  /** Opens the sidebar on one of its views: 'files' or 'outline'. */
+  function showView(view) {
+    setSetting('sidebarView', view);
+    setSetting('sidebarOpen', true);
+    applyLayout();
+    app.refreshOutline();
+  }
+
+  /** Redraws the outline for the active document and caret line. */
+  function updateOutline(text, caretLine) {
+    const headings = text === null ? [] : extractHeadings(text);
+
+    outline.setHeadings(headings, currentHeading(headings, caretLine));
   }
 
   // ---------- Choosing the folder ----------
@@ -249,7 +299,7 @@ export function createWorkspace(app) {
     splitter.setPointerCapture(event.pointerId);
     splitter.classList.add('is-dragging');
 
-    const left = sidebar.element.getBoundingClientRect().left;
+    const left = shell.getBoundingClientRect().left;
     const maximum = window.innerWidth * MAX_SIDEBAR_FRACTION;
 
     const onMove = (moveEvent) => {
@@ -289,7 +339,7 @@ export function createWorkspace(app) {
 
   return {
     elements: {
-      sidebar: sidebar.element,
+      sidebar: shell,
       splitter,
       search: search.element,
     },
@@ -297,6 +347,8 @@ export function createWorkspace(app) {
     chooseFolder,
     closeFolder,
     toggle,
+    showView,
+    updateOutline,
     restore,
     findInFolder,
     setActivePath: (path) => sidebar.setActivePath(path),

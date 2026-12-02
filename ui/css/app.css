@@ -744,7 +744,7 @@ button {
 
 /* ---------- Folder pane ---------- */
 
-.sidebar {
+.sidebar-shell {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -752,9 +752,83 @@ button {
   border-right: 1px solid var(--border);
 }
 
+.sidebar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.sidebar-shell[hidden],
 .sidebar[hidden],
+.outline[hidden],
 .sidebar-splitter[hidden] {
   display: none;
+}
+
+.sidebar-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-tab {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+
+.sidebar-tab:hover {
+  color: var(--fg);
+}
+
+.sidebar-tab.is-active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+/* ---------- Outline ---------- */
+
+.outline {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.outline-list {
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+}
+
+.outline-list li {
+  padding: 4px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.outline-list li:hover {
+  background: var(--bg-hover);
+}
+
+.outline-list li.is-current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.outline-empty {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--fg-muted);
 }
 
 .sidebar-header {

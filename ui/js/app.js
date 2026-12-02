@@ -113,6 +113,7 @@ function createTab({ path = '', text = '', modified = 0 }) {
     if (tab === activeTab) {
       schedulePreview();
       finder.refresh();
+      scheduleOutline();
     }
 
     refreshDirtyIndicator(tab);
@@ -121,6 +122,7 @@ function createTab({ path = '', text = '', modified = 0 }) {
   editor.addEventListener('cursor', () => {
     if (tab === activeTab) {
       updateStatus();
+      scheduleOutline();
     }
   });
 
@@ -221,6 +223,7 @@ function activateTab(tab, { shouldFocus = true } = {}) {
   updateWindowTitle();
   saveSession();
   finder.refresh({ immediately: true });
+  scheduleOutline(0);
   workspace.setActivePath(tab.path);
 
   if (tab.path !== '') {
@@ -267,6 +270,34 @@ function renderPreview() {
 
   preview.render(activeTab.editor.value, activeTab.flavor, directory);
   syncPreviewToEditor();
+}
+
+// ---------- Outline ----------
+
+const OUTLINE_DELAY_MS = 200;
+let outlineTimer = null;
+
+/** Redraws the sidebar outline soon, if it is showing. */
+function scheduleOutline(delay = OUTLINE_DELAY_MS) {
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(() => {
+    const isShowing =
+      getSetting('sidebarOpen') && getSetting('sidebarView') === 'outline';
+
+    if (!isShowing) {
+      return;
+    }
+
+    if (!activeTab) {
+      workspace.updateOutline(null, 0);
+
+      return;
+    }
+
+    const { editor } = activeTab;
+
+    workspace.updateOutline(editor.value, editor.getStats().line);
+  }, delay);
 }
 
 function updateStatus() {
@@ -1131,6 +1162,8 @@ function fileMenuItems() {
     }),
     { separator: true },
     menuItem('Show or hide folder pane', 'Shift+E', () => workspace.toggle()),
+    menuItem('Show outline', 'Shift+L', () => workspace.showView('outline')),
+    menuItem('Show files', '', () => workspace.showView('files')),
     menuItem('Close folder', '', () => workspace.closeFolder(), {
       isDisabled: !workspace.hasFolder,
     }),
@@ -1306,6 +1339,8 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const workspace = createWorkspace({
   openPath: (path, options) => openPath(path, options),
   openPathAt: (target) => openPathAt(target),
+  goToLine: (line) => activeTab?.editor.goToLine(line),
+  refreshOutline: () => scheduleOutline(0),
   relocateTabs: (from, to) => relocateTabs(from, to),
   getOpenText: (path) => {
     const tab = tabs.find((candidate) => candidate.path === path);
@@ -1406,6 +1441,7 @@ async function startNewWindow() {
 const SHORTCUTS = [
   { key: 'p', shift: true, run: () => showPalette() },
   { key: 'g', run: goToLinePrompt },
+  { key: 'l', shift: true, run: () => workspace.showView('outline') },
   { key: 'e', shift: true, run: () => workspace.toggle() },
   { key: 'o', shift: true, run: () => workspace.chooseFolder() },
   { key: 'h', shift: true, run: findInFiles },

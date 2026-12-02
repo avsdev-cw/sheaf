@@ -24,6 +24,7 @@ const DEFAULTS = {
   // the folder shown in the sidebar ('' for none), and the sidebar's state
   workspaceFolder: '',
   sidebarOpen: false,
+  sidebarView: 'files',
   sidebarWidth: 260,
   showAllFiles: false,
   // recently opened folders, newest first
