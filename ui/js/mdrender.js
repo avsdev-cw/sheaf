@@ -49,10 +49,11 @@ function renderListItem(item, isLoose, state) {
     : `<input type="checkbox" data-task-line="${item.line}"` +
       `${item.task ? ' checked' : ''}> `;
   const className = item.task === null ? '' : ' class="task-list-item"';
+  const open = `<li data-line="${item.line}"${className}>`;
   const body = renderBlocks(item.children, state, !isLoose);
 
   if (isLoose) {
-    return `<li${className}>\n${checkbox}${body}\n</li>`;
+    return `${open}\n${checkbox}${body}\n</li>`;
   }
 
   // A tight item only needs line breaks around blocks that are not text.
@@ -61,7 +62,7 @@ function renderListItem(item, isLoose, state) {
   const before = first && first.type !== 'paragraph' ? '\n' : '';
   const after = last && last.type !== 'paragraph' ? '\n' : '';
 
-  return `<li${className}>${checkbox}${before}${body}${after}</li>`;
+  return `${open}${checkbox}${before}${body}${after}</li>`;
 }
 
 function renderList(node, state) {
@@ -91,13 +92,16 @@ function renderTable(node, state) {
   const headerCells = node.header.map(
     (text, column) => renderCell('th', text, column),
   );
-  const rows = node.rows.map((row) => {
+  // Rows are one line each: the header, then the divider, then the body.
+  const rows = node.rows.map((row, index) => {
     const cells = row.map((text, column) => renderCell('td', text, column));
+    const line = node.line + 2 + index;
 
-    return `<tr>${cells.join('')}</tr>`;
+    return `<tr data-line="${line}">${cells.join('')}</tr>`;
   });
 
-  const head = `<thead>\n<tr>${headerCells.join('')}</tr>\n</thead>`;
+  const headerRow = `<tr data-line="${node.line}">${headerCells.join('')}</tr>`;
+  const head = `<thead>\n${headerRow}\n</thead>`;
   const body = rows.length > 0 ? `\n<tbody>\n${rows.join('\n')}\n</tbody>` : '';
 
   return `<table>\n${head}${body}\n</table>`;
@@ -206,15 +210,10 @@ function renderBlock(node, state, isTight) {
 
 /**
  * Renders a list of block nodes. A "tight" render drops the <p> around
- * paragraphs (used inside tight list items). At the top level every block's
- * opening tag gets a data-line attribute, for scroll syncing.
+ * paragraphs (used inside tight list items). Every block's opening tag gets
+ * a data-line attribute, for scroll syncing.
  */
-export function renderBlocks(
-  nodes,
-  state,
-  isTight = false,
-  isTopLevel = false,
-) {
+export function renderBlocks(nodes, state, isTight = false) {
   const parts = [];
 
   for (const node of nodes) {
@@ -223,7 +222,7 @@ export function renderBlocks(
       continue;
     }
 
-    if (isTopLevel && node.type !== 'frontmatter') {
+    if (node.line !== undefined && node.type !== 'frontmatter') {
       const attribute = ` data-line="${node.line}"`;
 
       html = html.replace(/^<([a-z][a-z0-9]*)/i, `<$1${attribute}`);

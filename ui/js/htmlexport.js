@@ -13,6 +13,14 @@ export function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+/**
+ * Removes the attributes the preview uses to find its way back to the
+ * source (`data-line`, `data-task-line`), which mean nothing outside it.
+ */
+export function stripSourceMarks(html) {
+  return html.replace(/ data-(?:task-)?line="\d+"/g, '');
+}
+
 /** The names of the CSS variables a stylesheet reads, e.g. `--border`. */
 export function usedVariables(css) {
   const names = new Set();

@@ -20,7 +20,11 @@ import {
   statFile,
   writeFile,
 } from './platform.js';
-import { buildHtmlDocument, usedVariables } from './htmlexport.js';
+import {
+  buildHtmlDocument,
+  stripSourceMarks,
+  usedVariables,
+} from './htmlexport.js';
 import { parse } from './markdown.js';
 import { FLAVORS } from './mdflavors.js';
 import { openPalette } from './palette.js';
@@ -321,15 +325,22 @@ function canSyncScroll() {
 
 function syncPreviewToEditor() {
   if (canSyncScroll() && scrollDriver === 'editor' && activeTab) {
-    preview.setScrollLine(activeTab.editor.getScrollLine());
+    const { editor } = activeTab;
+
+    preview.setScrollLine(editor.getScrollLine(), editor.getScrollRatio());
   }
 }
 
 preview.addEventListener('scroll', () => {
   if (canSyncScroll() && scrollDriver === 'preview' && activeTab) {
-    activeTab.editor.setScrollLine(preview.getScrollLine());
+    const line = preview.getScrollLine();
+
+    activeTab.editor.setScrollLine(line, preview.getScrollRatio());
   }
 });
+
+// An image loading makes the preview taller: line the panes up again.
+preview.addEventListener('layout', syncPreviewToEditor);
 
 // Whichever pane the user is working in drives the other one.
 for (const [pane, driver] of [
@@ -1018,7 +1029,7 @@ async function exportHtml() {
     const variables = lightThemeVariables(usedVariables(css));
     const page = buildHtmlDocument({
       title: activeTab.name.replace(/\.[^.]+$/, ''),
-      body: sanitizeHTML(html),
+      body: stripSourceMarks(sanitizeHTML(html)),
       css,
       variables,
     });
@@ -1031,7 +1042,7 @@ async function exportHtml() {
 }
 
 async function copyRenderedHTML() {
-  const html = preview.html;
+  const html = stripSourceMarks(preview.html);
 
   try {
     const item = new ClipboardItem({

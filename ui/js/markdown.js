@@ -64,7 +64,7 @@ export function parse(source, flavor = DEFAULT_FLAVOR) {
   const nodes = parseBlocks(lines, lineNumbers, state, true);
   state.abbreviationPattern = abbreviationPattern(state.abbreviations);
 
-  const html = renderBlocks(nodes, state, false, true) + renderFootnotes(state);
+  const html = renderBlocks(nodes, state) + renderFootnotes(state);
   const headings = state.headings.map(({ level, text, id }) => {
     return { level, text, id };
   });

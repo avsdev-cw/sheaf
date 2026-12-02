@@ -1,6 +1,7 @@
 // preview.js: the rendered-Markdown pane.
 //
-// Events: 'scroll', 'openurl' (a web link was clicked; `detail` is the URL),
+// Events: 'scroll', 'layout' (the page changed height, e.g. an image
+// loaded), 'openurl' (a web link was clicked; `detail` is the URL),
 // 'openfile' (a link to a local file was clicked; `detail` is the path) and
 // 'toggletask' (a task checkbox was clicked; `detail` is `{ line, isChecked }`
 // with the zero-based source line of the item).
@@ -8,6 +9,13 @@
 import { localFileURL } from './platform.js';
 import { parse } from './markdown.js';
 import { sanitizeHTML } from './sanitize.js';
+import {
+  cleanAnchors,
+  easeToEnd,
+  lineToTop,
+  scrollRatio,
+  topToLine,
+} from './scrollsync.js';
 
 // ---------- Paths ----------
 
@@ -48,7 +56,6 @@ export class Preview extends EventTarget {
   #root;
   #scroller;
   #article;
-  #anchors = [];
   #lineCount = 1;
   #directory = '';
 
@@ -103,7 +110,7 @@ export class Preview extends EventTarget {
 
     this.#resolveImages();
     this.#markLinks();
-    this.#collectAnchors();
+    this.#watchImages();
 
     // Re-rendering resets the scroll position in some browsers.
     this.#scroller.scrollTop = scrollTop;
@@ -123,6 +130,17 @@ export class Preview extends EventTarget {
         const path = resolvePath(this.#directory, decodePath(source));
 
         image.setAttribute('src', localFileURL(path));
+      }
+    }
+  }
+
+  /** Images change the height of the page when they load: say so. */
+  #watchImages() {
+    for (const image of this.#article.querySelectorAll('img')) {
+      if (!image.complete) {
+        image.addEventListener('load', () => {
+          this.dispatchEvent(new CustomEvent('layout'));
+        }, { once: true });
       }
     }
   }
@@ -199,71 +217,53 @@ export class Preview extends EventTarget {
 
   // ---------- Scroll syncing ----------
 
-  /** Remembers the block elements that map to source lines. */
+  /**
+   * Remembers where each source line is drawn: every element with a
+   * `data-line` (blocks, list items, table rows), plus the end of the text.
+   */
   #collectAnchors() {
-    const blocks = this.#article.querySelectorAll(':scope > [data-line]');
+    const scrollerTop = this.#scroller.getBoundingClientRect().top;
+    const scrollTop = this.#scroller.scrollTop;
+    const elements = this.#article.querySelectorAll('[data-line]');
 
-    this.#anchors = [...blocks].map((element) => ({
+    const anchors = [...elements].map((element) => ({
       line: Number(element.dataset.line),
-      element,
+      top: element.getBoundingClientRect().top - scrollerTop + scrollTop,
     }));
+
+    const articleBox = this.#article.getBoundingClientRect();
+
+    anchors.push({
+      line: this.#lineCount,
+      top: articleBox.bottom - scrollerTop + scrollTop,
+    });
+
+    return cleanAnchors(anchors);
   }
 
-  /** The anchors with an end marker, as `{ line, top }` pairs. */
-  #positions() {
-    const positions = this.#anchors.map(({ line, element }) => ({
-      line,
-      top: element.offsetTop,
-    }));
-    const end = this.#article.offsetTop + this.#article.offsetHeight;
+  /** The furthest the preview can scroll. */
+  get #maxScroll() {
+    return this.#scroller.scrollHeight - this.#scroller.clientHeight;
+  }
 
-    positions.push({ line: this.#lineCount, top: end });
-
-    return positions;
+  /** How far the preview has scrolled: 0 at the top, 1 at the bottom. */
+  getScrollRatio() {
+    return scrollRatio(this.#scroller.scrollTop, this.#maxScroll);
   }
 
   /** The (fractional) source line at the top of the view. */
   getScrollLine() {
-    const positions = this.#positions();
-    const scrollTop = this.#scroller.scrollTop;
-
-    if (positions.length < 2 || scrollTop <= positions[0].top) {
-      return 0;
-    }
-
-    let index = 0;
-    const lastIndex = positions.length - 2;
-
-    while (index < lastIndex && positions[index + 1].top <= scrollTop) {
-      index++;
-    }
-
-    const from = positions[index];
-    const to = positions[index + 1];
-    const span = Math.max(to.top - from.top, 1);
-    const fraction = Math.min(Math.max((scrollTop - from.top) / span, 0), 1);
-
-    return from.line + fraction * (to.line - from.line);
+    return topToLine(this.#collectAnchors(), this.#scroller.scrollTop);
   }
 
-  /** Scrolls so that the given (fractional) source line is at the top. */
-  setScrollLine(line) {
-    const positions = this.#positions();
+  /**
+   * Scrolls so that the given (fractional) source line is at the top.
+   * `otherRatio` is how far the other pane has scrolled, so that both
+   * reach their ends together.
+   */
+  setScrollLine(line, otherRatio = 0) {
+    const top = lineToTop(this.#collectAnchors(), line);
 
-    if (positions.length < 2) {
-      return;
-    }
-
-    let index = 0;
-    while (index + 2 < positions.length && positions[index + 1].line <= line) {
-      index++;
-    }
-
-    const from = positions[index];
-    const to = positions[index + 1];
-    const span = Math.max(to.line - from.line, 1);
-    const fraction = Math.min(Math.max((line - from.line) / span, 0), 1);
-
-    this.#scroller.scrollTop = from.top + fraction * (to.top - from.top);
+    this.#scroller.scrollTop = easeToEnd(top, otherRatio, this.#maxScroll);
   }
 }

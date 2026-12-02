@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   buildHtmlDocument,
   escapeHtml,
+  stripSourceMarks,
   usedVariables,
 } from '../ui/js/htmlexport.js';
 
@@ -32,4 +33,13 @@ test('buildHtmlDocument makes a standalone page', () => {
   assert.ok(html.includes('--fg: #111111;'));
   assert.ok(html.includes('<h1>Hi</h1>'));
   assert.ok(html.includes('.markdown-body { color: var(--fg); }'));
+});
+
+test('stripSourceMarks removes the preview-only line attributes', () => {
+  const html = '<li data-line="4"><input type="checkbox" data-task-line="4"> a';
+
+  assert.equal(
+    stripSourceMarks(html),
+    '<li><input type="checkbox"> a',
+  );
 });

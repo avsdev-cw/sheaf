@@ -18,6 +18,7 @@
 import { diffLines, summariseDiff } from './diff.js';
 import { applyFormat, wrapTypedKey } from './format.js';
 import { highlightMarkdown } from './mdhighlight.js';
+import { easeToEnd, scrollRatio } from './scrollsync.js';
 
 // ---------- Constants ----------
 
@@ -342,14 +343,28 @@ export class Editor extends EventTarget {
     return low + Math.min(Math.max(fraction, 0), 1);
   }
 
-  /** Scrolls so that the given (fractional) line is at the top. */
-  setScrollLine(line) {
+  /** How far the editor has scrolled: 0 at the top, 1 at the bottom. */
+  getScrollRatio() {
+    return scrollRatio(this.#scroller.scrollTop, this.#maxScroll);
+  }
+
+  /**
+   * Scrolls so that the given (fractional) line is at the top. `otherRatio`
+   * is how far the other pane has scrolled, so that both reach their ends
+   * together.
+   */
+  setScrollLine(line, otherRatio = 0) {
     const lastIndex = this.#rows.length - 1;
     const index = Math.min(Math.max(Math.floor(line), 0), lastIndex);
     const row = this.#rows[index];
     const intoRow = (line - index) * row.offsetHeight;
+    const top = row.offsetTop + intoRow;
 
-    this.#scroller.scrollTop = row.offsetTop + intoRow;
+    this.#scroller.scrollTop = easeToEnd(top, otherRatio, this.#maxScroll);
+  }
+
+  get #maxScroll() {
+    return this.#scroller.scrollHeight - this.#scroller.clientHeight;
   }
 
   // ---------- Events ----------
