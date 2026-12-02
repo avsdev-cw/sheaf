@@ -11,11 +11,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod files;
+mod recovery;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 use serde::Serialize;
+use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 const MARKDOWN_EXTENSIONS: [&str; 5] =
@@ -252,6 +255,108 @@ async fn reveal_path(path: String) -> Result<(), String> {
         .map_err(|err| format!("cannot show {}: {}", path, err))
 }
 
+// ---------- Crash recovery ----------
+
+/// The running window's recovery session, once it has started.
+#[derive(Default)]
+struct RecoveryState(Mutex<Option<recovery::Session>>);
+
+fn recovery_base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("recovery"))
+        .map_err(|err| format!("no place to keep recovery files: {}", err))
+}
+
+fn recovery_error(err: std::io::Error) -> String {
+    format!("recovery: {}", err)
+}
+
+/// Starts this window's recovery session (once; later calls do nothing).
+#[tauri::command]
+fn recovery_start(
+    app: tauri::AppHandle,
+    state: tauri::State<RecoveryState>,
+) -> Result<(), String> {
+    let mut session = state.0.lock().map_err(|err| err.to_string())?;
+
+    if session.is_none() {
+        let base = recovery_base(&app)?;
+
+        *session =
+            Some(recovery::start_session(&base).map_err(recovery_error)?);
+    }
+
+    Ok(())
+}
+
+/// Keeps a copy of one document's unsaved state.
+#[tauri::command]
+fn recovery_write(
+    state: tauri::State<RecoveryState>,
+    name: String,
+    content: String,
+) -> Result<(), String> {
+    let session = state.0.lock().map_err(|err| err.to_string())?;
+
+    match session.as_ref() {
+        Some(session) => recovery::write_entry(session, &name, &content)
+            .map_err(recovery_error),
+        None => Err("recovery has not started".to_string()),
+    }
+}
+
+/// Forgets one document's copy (it was saved or closed).
+#[tauri::command]
+fn recovery_remove(
+    state: tauri::State<RecoveryState>,
+    name: String,
+) -> Result<(), String> {
+    let session = state.0.lock().map_err(|err| err.to_string())?;
+
+    match session.as_ref() {
+        Some(session) => {
+            recovery::remove_entry(session, &name).map_err(recovery_error)
+        }
+        None => Ok(()),
+    }
+}
+
+/// The documents left behind by windows that crashed.
+#[tauri::command]
+fn recovery_orphans(
+    app: tauri::AppHandle,
+    state: tauri::State<RecoveryState>,
+) -> Result<Vec<recovery::Orphan>, String> {
+    let session = state.0.lock().map_err(|err| err.to_string())?;
+    let base = recovery_base(&app)?;
+
+    match session.as_ref() {
+        Some(session) => Ok(recovery::find_orphans(&base, session)),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Deletes a crashed window's leftovers, once they have been recovered.
+#[tauri::command]
+fn recovery_discard(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    let base = recovery_base(&app)?;
+
+    recovery::discard_orphan(&base, &name).map_err(recovery_error)
+}
+
+/// Ends this window's session because it is closing normally.
+#[tauri::command]
+fn recovery_end(state: tauri::State<RecoveryState>) -> Result<(), String> {
+    let mut session = state.0.lock().map_err(|err| err.to_string())?;
+
+    if let Some(session) = session.take() {
+        recovery::end_session(session);
+    }
+
+    Ok(())
+}
+
 // ---------- Windows ----------
 
 const NEW_WINDOW_FLAG: &str = "--new-window";
@@ -321,6 +426,7 @@ fn launcher(program: &Path) -> Command {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(RecoveryState::default())
         .invoke_handler(tauri::generate_handler![
             read_file,
             write_file,
@@ -340,6 +446,12 @@ fn main() {
             reveal_path,
             is_new_window,
             new_window,
+            recovery_start,
+            recovery_write,
+            recovery_remove,
+            recovery_orphans,
+            recovery_discard,
+            recovery_end,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sheaf");
