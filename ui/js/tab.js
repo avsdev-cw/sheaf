@@ -34,6 +34,9 @@ export class Tab {
     this.savedText = normalizeLineEndings(text);
     this.untitledNumber = path === '' ? ++untitledCount : 0;
 
+    // A name for a document with no file, e.g. "notes (recovered)".
+    this.label = '';
+
     // '', 'changed' (disk differs) or 'deleted'; see app.js.
     this.externalState = '';
     this.diskModified = 0;
@@ -45,7 +48,7 @@ export class Tab {
 
   get name() {
     if (this.path === '') {
-      return `Untitled ${this.untitledNumber}`;
+      return this.label || `Untitled ${this.untitledNumber}`;
     }
 
     return fileName(this.path);

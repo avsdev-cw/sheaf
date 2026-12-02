@@ -400,3 +400,73 @@ export async function openNewWindow() {
 
   await tauri.core.invoke('new_window');
 }
+
+// ---------- Crash recovery ----------
+
+// In the browser (tests) the copies are kept in memory, and the leftovers of
+// a "crashed" window can be supplied as `window.__SHEAF_ORPHANS__`.
+const memoryRecovery = new Map();
+
+/** Starts this window's recovery session. */
+export async function recoveryStart() {
+  if (isNative) {
+    await tauri.core.invoke('recovery_start');
+  }
+
+  window.__SHEAF_RECOVERY__ = memoryRecovery;
+}
+
+/** Keeps a copy of one document's unsaved state under `name`. */
+export async function recoveryWrite(name, content) {
+  if (!isNative) {
+    memoryRecovery.set(name, content);
+
+    return;
+  }
+
+  await tauri.core.invoke('recovery_write', { name, content });
+}
+
+/** Forgets a document's copy. */
+export async function recoveryRemove(name) {
+  if (!isNative) {
+    memoryRecovery.delete(name);
+
+    return;
+  }
+
+  await tauri.core.invoke('recovery_remove', { name });
+}
+
+/** The copies left by windows that crashed: `[{ name, entries }]`. */
+export async function recoveryOrphans() {
+  if (!isNative) {
+    return window.__SHEAF_ORPHANS__ ?? [];
+  }
+
+  return tauri.core.invoke('recovery_orphans');
+}
+
+/** Deletes a crashed window's leftovers, once they have been recovered. */
+export async function recoveryDiscard(name) {
+  if (!isNative) {
+    window.__SHEAF_ORPHANS__ = (window.__SHEAF_ORPHANS__ ?? []).filter(
+      (orphan) => orphan.name !== name,
+    );
+
+    return;
+  }
+
+  await tauri.core.invoke('recovery_discard', { name });
+}
+
+/** Ends this window's session: closing normally, nothing to recover. */
+export async function recoveryEnd() {
+  if (!isNative) {
+    memoryRecovery.clear();
+
+    return;
+  }
+
+  await tauri.core.invoke('recovery_end');
+}

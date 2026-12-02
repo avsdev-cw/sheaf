@@ -14,6 +14,10 @@ import {
   openNewWindow,
   pickOpenFiles,
   pickSaveFile,
+  recoveryDiscard,
+  recoveryEnd,
+  recoveryOrphans,
+  recoveryStart,
   readFile,
   setWindowTitle,
   startupFiles,
@@ -27,7 +31,9 @@ import {
 } from './htmlexport.js';
 import { parse } from './markdown.js';
 import { FLAVORS } from './mdflavors.js';
+import { createAutosaver } from './autosave.js';
 import { openPalette } from './palette.js';
+import { parseSnapshot, planRecovery, recoveredLabel } from './recovery.js';
 import { Preview } from './preview.js';
 import { sanitizeHTML } from './sanitize.js';
 import {
@@ -94,6 +100,7 @@ const elements = {
 };
 
 const preview = new Preview();
+const autosaver = createAutosaver();
 const statusBar = new StatusBar(elements.statusbar, (flavor) => {
   if (activeTab) {
     activeTab.flavor = flavor;
@@ -121,6 +128,7 @@ function createTab({ path = '', text = '', modified = 0 }) {
     }
 
     refreshDirtyIndicator(tab);
+    autosaver.schedule(tab);
   });
 
   editor.addEventListener('cursor', () => {
@@ -490,6 +498,7 @@ async function saveTab(tab, { forceDialog = false } = {}) {
     const modified = await writeFile(path, tab.textForDisk());
 
     tab.markSaved(path, modified);
+    autosaver.flushNow(tab);
     rememberRecent(path);
   } catch (err) {
     showToast(`Could not save ${tab.name}: ${err}`);
@@ -535,6 +544,7 @@ async function reloadTab(tab, { force = false } = {}) {
     const file = await readFile(tab.path);
 
     tab.loadFromDisk(file.content, file.modified);
+    autosaver.flushNow(tab);
   } catch (err) {
     showToast(`Could not reload ${tab.name}: ${err}`);
 
@@ -590,6 +600,7 @@ async function closeTab(tab) {
 
   const index = tabs.indexOf(tab);
 
+  autosaver.forget(tab);
   tab.editor.element.remove();
   tabs.splice(index, 1);
 
@@ -609,8 +620,26 @@ async function closeTab(tab) {
   }
 }
 
-/** Called when the window is closed: handles every unsaved document. */
+/**
+ * Called when the window is closed. If it may close, its recovery copies are
+ * not needed any more, so they are removed: only a crash leaves them behind.
+ */
 async function canCloseWindow() {
+  if (!(await resolveUnsavedForClose())) {
+    return false;
+  }
+
+  try {
+    await recoveryEnd();
+  } catch (err) {
+    console.warn('Could not end the recovery session:', err);
+  }
+
+  return true;
+}
+
+/** Handles every unsaved document. True if the window may close. */
+async function resolveUnsavedForClose() {
   const dirty = tabs.filter((tab) => tab.isDirty);
 
   if (dirty.length === 0) {
@@ -1392,6 +1421,7 @@ function relocateTabs(from, to) {
       tab.path = renamedPath(tab.path, from, to);
       tab.externalState = '';
       refreshGitBase(tab);
+      autosaver.schedule(tab);
     }
   }
 
@@ -1668,6 +1698,101 @@ async function restoreSession() {
   return startupFolders[0] || '';
 }
 
+// ---------- Crash recovery ----------
+
+/** Puts one recovered document back. Returns its tab, or null. */
+async function recoverOne(snapshot) {
+  const disk = snapshot.path === '' ? null : await statFile(snapshot.path);
+  const plan = planRecovery(snapshot, disk);
+
+  if (plan === 'restore') {
+    const tab = await openPath(snapshot.path, {
+      shouldRecord: false,
+      shouldFocus: false,
+    });
+
+    tab?.editor.replaceAllUndoable(snapshot.text);
+
+    return tab;
+  }
+
+  // The rest are kept apart from any file, as unsaved documents.
+  const tab = createTab({});
+
+  tab.editor.setText(snapshot.text);
+  tab.lineEnding = snapshot.lineEnding;
+  tab.flavor = snapshot.flavor || tab.flavor;
+
+  if (plan !== 'untitled') {
+    tab.label = recoveredLabel(snapshot);
+  }
+
+  tab.wasDirty = tab.isDirty;
+
+  return tab;
+}
+
+/** Offers back the unsaved documents of a window that crashed. */
+async function recoverDocuments() {
+  let orphans;
+
+  try {
+    orphans = await recoveryOrphans();
+  } catch (err) {
+    console.warn('Could not look for recovery copies:', err);
+
+    return;
+  }
+
+  let count = 0;
+  let wasKept = true;
+  let lastTab = null;
+
+  for (const orphan of orphans) {
+    for (const json of orphan.entries) {
+      const snapshot = parseSnapshot(json);
+      const tab = snapshot ? await recoverOne(snapshot) : null;
+
+      if (tab) {
+        count++;
+        lastTab = tab;
+        wasKept = (await autosaver.flushNow(tab)) && wasKept;
+      }
+    }
+  }
+
+  if (count === 0) {
+    return;
+  }
+
+  // Only delete the old copies once the new ones are safely written.
+  if (wasKept) {
+    await Promise.all(orphans.map((orphan) => recoveryDiscard(orphan.name)));
+  }
+
+  dropPristineTabs();
+  activateTab(lastTab);
+  showToast(
+    count === 1
+      ? 'Recovered 1 unsaved document from the last session'
+      : `Recovered ${count} unsaved documents from the last session`,
+  );
+}
+
+/** Closes untouched new documents (such as the welcome page). */
+function dropPristineTabs() {
+  const pristine = tabs.filter(
+    (tab) => tab.path === '' && !tab.isDirty && tab.label === '',
+  );
+
+  for (const tab of pristine) {
+    if (tabs.length > 1) {
+      tab.editor.element.remove();
+      tabs.splice(tabs.indexOf(tab), 1);
+    }
+  }
+}
+
 async function start() {
   buildChrome();
   applyTheme();
@@ -1695,7 +1820,15 @@ async function start() {
     }
   });
 
+  try {
+    await recoveryStart();
+  } catch (err) {
+    console.warn('Crash recovery is not available:', err);
+  }
+
   const startupFolder = await restoreSession();
+
+  await recoverDocuments();
 
   await workspace.restore();
 
