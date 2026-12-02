@@ -245,6 +245,13 @@ export async function onCloseRequested(canClose) {
   });
 }
 
+/** Asks the window to close, as its close button does (see above). */
+export async function closeWindow() {
+  if (isNative) {
+    await tauri.window.getCurrentWindow().close();
+  }
+}
+
 /** Registers a function called with the paths of files dropped on the app. */
 export async function onFilesDropped(handler) {
   if (!isNative) {

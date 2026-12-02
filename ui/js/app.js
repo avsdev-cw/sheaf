@@ -13,6 +13,7 @@ import {
   openExternal,
   openNewWindow,
   pickOpenFiles,
+  closeWindow,
   pickSaveFile,
   recoveryDiscard,
   recoveryEnd,
@@ -1211,6 +1212,8 @@ function fileMenuItems() {
     menuItem('Copy rendered HTML', '', copyRenderedHTML),
     menuItem('Export to HTML…', '', exportHtml),
     menuItem('Export to PDF…', 'P', exportPdf),
+    { separator: true },
+    menuItem('Quit', 'Q', closeWindow),
   ];
 }
 
@@ -1480,6 +1483,7 @@ async function startNewWindow() {
 }
 
 const SHORTCUTS = [
+  { key: 'q', run: closeWindow },
   { key: 'p', shift: true, run: () => showPalette() },
   { key: 'g', run: goToLinePrompt },
   { key: 'l', shift: true, run: () => workspace.showView('outline') },

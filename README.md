@@ -29,8 +29,18 @@ There is no Electron and no bundled browser.
   files** searches the whole folder. Open documents follow renames and moves.
 - **Find and replace** with match case, whole word and regular expressions
   (including `$1` groups), plus **Find all** in a results panel
-- **Export to PDF** (Ctrl/Cmd+P): the rendered document on A4 pages, always in
-  the light theme, through the system print dialog's "Save as PDF"
+- **Outline** of the document's headings, as a second view in the sidebar,
+  following the caret
+- **Command palette** (Ctrl/Cmd+Shift+P) listing every command, and **Go to
+  line** (Ctrl/Cmd+G, or `:42` in the palette)
+- **Crash recovery**: unsaved documents are copied to a recovery folder every
+  couple of seconds and offered back if the program dies; a normal exit (after
+  the usual save prompt) removes the copies
+- **Links in the preview** open with Ctrl/Cmd+click (a link to another
+  Markdown file opens it in a tab); relative images are shown
+- **Export to HTML** (a standalone page) and **Export to PDF** (Ctrl/Cmd+P): the
+  rendered document on A4 pages, always in the light theme, through the system
+  print dialog's "Save as PDF"
 - **Light and dark themes** (or follow the system), and a **text width**
   setting that keeps wide windows to about an A4 page
 - **Clipboard**: native cut, copy and paste in the editor and the preview
@@ -38,7 +48,8 @@ There is no Electron and no bundled browser.
   and a **recent files** list (the last 10 opened or saved) in the menu
 - **Version control margin** (git): added / modified / deleted lines against `HEAD`
 - **Editor niceties**: line numbers, configurable rulers, word wrap, current-line
-  highlight, list continuation, indent/outdent, line, column and character
+  highlight, list and quote continuation, indent/outdent, typing `*`, `` ` ``,
+  `(` and similar over a selection wraps it, line, column and character
   position in the status bar
 - **Formatting toolbar**: bold, italic, strikethrough, code, headings, links,
   images, lists, task lists, quotes, code blocks, tables, rules
@@ -46,7 +57,7 @@ There is no Electron and no bundled browser.
 
 ## Building
 
-Prerequisites: [Rust](https://rustup.rs) (stable) and the Tauri CLI.
+Prerequisites: [Rust](https://rustup.rs) 1.89 or newer, and the Tauri CLI.
 
 ```sh
 cargo install tauri-cli --version "^2" --locked
@@ -96,6 +107,10 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl+Tab, Ctrl+Shift+Tab | Next / previous tab |
 | Ctrl/Cmd+1 to 9 | Go to tab |
 | Ctrl/Cmd+P | Export to PDF (print dialog) |
+| Ctrl/Cmd+Shift+P | Command palette |
+| Ctrl/Cmd+G | Go to line |
+| Ctrl/Cmd+Shift+L | Show the outline |
+| Ctrl/Cmd+Q | Quit |
 | Ctrl/Cmd+Shift+O | Open a folder |
 | Ctrl/Cmd+Shift+E | Show or hide the folder pane |
 | Ctrl/Cmd+Shift+H | Find in files |
