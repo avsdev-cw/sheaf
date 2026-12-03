@@ -19,8 +19,11 @@ export function cleanAnchors(anchors) {
 
   for (const anchor of anchors) {
     const previous = result[result.length - 1];
+    const isFurtherOn =
+      !previous ||
+      (anchor.line > previous.line && anchor.top >= previous.top);
 
-    if (!previous || (anchor.line > previous.line && anchor.top >= previous.top)) {
+    if (isFurtherOn) {
       result.push({ line: anchor.line, top: anchor.top });
     }
   }

@@ -1021,7 +1021,7 @@ function exportPdf() {
   window.print();
 }
 
-/** Reads the colour variables the preview stylesheet uses, in the light theme. */
+/** Reads the colours the preview stylesheet uses, in the light theme. */
 function lightThemeVariables(names) {
   const root = document.documentElement;
   const originalTheme = root.dataset.theme;
