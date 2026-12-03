@@ -11,6 +11,10 @@ the preview straight away.
 - **Views**: side by side, editor only or preview only (top right)
 - **Formatting**: use the toolbar, or Ctrl+B, Ctrl+I and Ctrl+K
 - **Flavours**: pick CommonMark, GitHub or Extended at the bottom right
+- **Folders**: open a folder (Ctrl+Shift+O) to browse and search its files,
+  and see the document's headings in the Outline tab
+- **Everything else**: press Ctrl+Shift+P for the command palette, or Ctrl+G
+  to go to a line
 - [ ] Tick this task in the editor: change \`[ ]\` to \`[x]\`
 
 ## A table

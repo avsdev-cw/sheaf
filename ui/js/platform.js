@@ -252,15 +252,29 @@ export async function closeWindow() {
   }
 }
 
-/** Registers a function called with the paths of files dropped on the app. */
-export async function onFilesDropped(handler) {
+/**
+ * Registers what happens when files are dragged onto the app: `onDrop` is
+ * called with the dropped paths, and `onHover(isOver)` when a drag enters or
+ * leaves the window (for a "drop here" hint).
+ */
+export async function onFilesDropped(onDrop, onHover = () => {}) {
   if (!isNative) {
     return;
   }
 
   await tauri.webview.getCurrentWebview().onDragDropEvent((event) => {
-    if (event.payload.type === 'drop') {
-      handler(event.payload.paths);
+    const { type } = event.payload;
+
+    if (type === 'enter' || type === 'over') {
+      onHover(true);
+
+      return;
+    }
+
+    onHover(false);
+
+    if (type === 'drop') {
+      onDrop(event.payload.paths);
     }
   });
 }

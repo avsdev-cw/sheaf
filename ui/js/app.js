@@ -1797,6 +1797,17 @@ function dropPristineTabs() {
   }
 }
 
+/** Files or folders dropped on the window: open them. */
+async function openDropped(paths) {
+  for (const path of paths) {
+    if (await isFolder(path)) {
+      await workspace.openFolder(path);
+    } else {
+      await openPath(path);
+    }
+  }
+}
+
 async function start() {
   buildChrome();
   applyTheme();
@@ -1818,10 +1829,8 @@ async function start() {
   });
 
   await onCloseRequested(canCloseWindow);
-  await onFilesDropped((paths) => {
-    for (const path of paths) {
-      openPath(path);
-    }
+  await onFilesDropped(openDropped, (isOver) => {
+    document.body.classList.toggle('is-dropping', isOver);
   });
 
   try {
