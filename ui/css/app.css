@@ -226,7 +226,8 @@ button {
   background: var(--border);
 }
 
-#menu-button {
+#menu-button,
+#edit-menu-button {
   margin-right: 2px;
 }
 

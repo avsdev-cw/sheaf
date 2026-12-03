@@ -88,6 +88,7 @@ const elements = {
   newTab: document.getElementById('new-tab'),
   viewSwitch: document.getElementById('view-switch'),
   menuButton: document.getElementById('menu-button'),
+  editMenuButton: document.getElementById('edit-menu-button'),
   settingsButton: document.getElementById('settings-button'),
   sidebarButton: document.getElementById('sidebar-button'),
   themeButton: document.getElementById('theme-button'),
@@ -1168,9 +1169,8 @@ function shortDirectory(path) {
   return parts.length > 2 ? `…/${shown}` : shown;
 }
 
+/** The menu for files, folders, panes and export. */
 function fileMenuItems() {
-  const editor = activeTab.editor;
-
   return [
     menuItem('New', 'N', () => newDocument()),
     menuItem('New window', 'Shift+N', startNewWindow),
@@ -1188,20 +1188,6 @@ function fileMenuItems() {
     }),
     menuItem('Close tab', 'W', () => closeTab(activeTab)),
     { separator: true },
-    menuItem('Undo', 'Z', () => editor.undo()),
-    menuItem('Redo', 'Shift+Z', () => editor.redo()),
-    menuItem('Cut', 'X', () => editor.cut()),
-    menuItem('Copy', 'C', () => editor.copy()),
-    menuItem('Paste', 'V', pasteIntoEditor),
-    menuItem('Select all', 'A', () => editor.selectAll()),
-    { separator: true },
-    menuItem('Find…', 'F', () => openFind()),
-    menuItem('Replace…', 'H', () => openFind({ showReplace: true })),
-    menuItem('Find all', 'Shift+F', () => openFind({ shouldShowPanel: true })),
-    menuItem('Find in files…', 'Shift+H', findInFiles, {
-      isDisabled: !workspace.hasFolder,
-    }),
-    { separator: true },
     menuItem('Show or hide folder pane', 'Shift+E', () => workspace.toggle()),
     menuItem('Show outline', 'Shift+L', () => workspace.showView('outline')),
     menuItem('Show files', '', () => workspace.showView('files')),
@@ -1217,9 +1203,30 @@ function fileMenuItems() {
   ];
 }
 
+/** The menu for editing the text, and finding things in it. */
+function editMenuItems() {
+  const editor = activeTab.editor;
+
+  return [
+    menuItem('Undo', 'Z', () => editor.undo()),
+    menuItem('Redo', 'Shift+Z', () => editor.redo()),
+    menuItem('Cut', 'X', () => editor.cut()),
+    menuItem('Copy', 'C', () => editor.copy()),
+    menuItem('Paste', 'V', pasteIntoEditor),
+    menuItem('Select all', 'A', () => editor.selectAll()),
+    { separator: true },
+    menuItem('Find…', 'F', () => openFind()),
+    menuItem('Replace…', 'H', () => openFind({ showReplace: true })),
+    menuItem('Find all', 'Shift+F', () => openFind({ shouldShowPanel: true })),
+    menuItem('Find in files…', 'Shift+H', findInFiles, {
+      isDisabled: !workspace.hasFolder,
+    }),
+  ];
+}
+
 // ---------- Command palette ----------
 
-/** Turns an item of the File menu into a palette command, or null. */
+/** Turns a menu item into a palette command, or null. */
 function paletteEntry(item) {
   if (item.separator || item.submenu || item.isDisabled || !item.action) {
     return null;
@@ -1230,7 +1237,9 @@ function paletteEntry(item) {
 
 /** Every command the palette offers, built from the menus and toolbar. */
 function paletteCommands() {
-  const fromMenu = fileMenuItems().map(paletteEntry).filter(Boolean);
+  const fromMenu = [...fileMenuItems(), ...editMenuItems()]
+    .map(paletteEntry)
+    .filter(Boolean);
 
   const formatting = FORMAT_ACTIONS.map((action) => ({
     label: `Format: ${action.title}`,
@@ -1642,6 +1651,11 @@ function buildChrome() {
   elements.menuButton.innerHTML = iconSVG('menu');
   elements.menuButton.addEventListener('click', () => {
     openMenu(elements.menuButton, fileMenuItems(), 'left');
+  });
+
+  elements.editMenuButton.innerHTML = iconSVG('edit');
+  elements.editMenuButton.addEventListener('click', () => {
+    openMenu(elements.editMenuButton, editMenuItems(), 'left');
   });
 
   elements.themeButton.addEventListener('click', cycleTheme);
