@@ -59,6 +59,7 @@ import { WELCOME_TEXT } from './welcome.js';
 
 const PREVIEW_DELAY_MS = 120;
 const FILE_CHECK_INTERVAL_MS = 1500;
+const PRINT_CLEANUP_DELAY_MS = 3000;
 const VIEW_MODES = ['editor', 'split', 'preview'];
 const THEMES = ['auto', 'light', 'dark'];
 const SPLIT_LIMITS = { min: 0.15, max: 0.85 };
@@ -988,8 +989,9 @@ function runFormat(command) {
 /**
  * Exports the document as a PDF through the system print dialog, whose
  * "Save as PDF" printer produces the file. The document is drawn into a
- * hidden copy so that it prints the same in every view mode, in the light
- * theme, without the application around it.
+ * hidden copy so that it prints the same in every view mode, without the
+ * application around it. The stylesheet makes print always light, so the
+ * screen's theme is never touched.
  */
 function exportPdf() {
   if (!activeTab) {
@@ -999,7 +1001,6 @@ function exportPdf() {
   const directory = activeTab.path === '' ? '' : directoryName(activeTab.path);
   const printer = new Preview();
   const root = document.getElementById('print-root');
-  const originalTheme = document.documentElement.dataset.theme;
   const originalTitle = document.title;
 
   printer.render(activeTab.editor.value, activeTab.flavor, directory);
@@ -1007,17 +1008,20 @@ function exportPdf() {
 
   // The page title becomes the suggested file name.
   document.title = activeTab.name.replace(/\.[^.]+$/, '');
-  document.documentElement.dataset.theme = 'light';
 
-  window.addEventListener(
-    'afterprint',
-    () => {
-      root.replaceChildren();
-      document.title = originalTitle;
-      document.documentElement.dataset.theme = originalTheme;
-    },
-    { once: true },
-  );
+  // `afterprint` may not fire if the dialog is cancelled, so the window
+  // regaining focus tidies up too (a moment later, so as not to cut short a
+  // print that is still being drawn).
+  const finish = () => {
+    window.removeEventListener('afterprint', finish);
+    window.removeEventListener('focus', finishSoon);
+    root.replaceChildren();
+    document.title = originalTitle;
+  };
+  const finishSoon = () => setTimeout(finish, PRINT_CLEANUP_DELAY_MS);
+
+  window.addEventListener('afterprint', finish);
+  window.addEventListener('focus', finishSoon);
 
   window.print();
 }

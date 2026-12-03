@@ -24,21 +24,24 @@
   --radius: 6px;
 }
 
-:root[data-theme='dark'] {
-  --bg: #16181d;
-  --bg-subtle: #1c1f26;
-  --bg-chrome: #101216;
-  --bg-hover: #262a33;
-  --bg-active: #323744;
-  --border: #2d323d;
-  --fg: #e3e6eb;
-  --fg-muted: #8b93a1;
-  --accent: #818cf8;
-  --accent-fg: #11131a;
-  --danger: #ff7b72;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+/* The dark colours are for the screen only: printing is always light. */
+@media not print {
+  :root[data-theme='dark'] {
+    --bg: #16181d;
+    --bg-subtle: #1c1f26;
+    --bg-chrome: #101216;
+    --bg-hover: #262a33;
+    --bg-active: #323744;
+    --border: #2d323d;
+    --fg: #e3e6eb;
+    --fg-muted: #8b93a1;
+    --accent: #818cf8;
+    --accent-fg: #11131a;
+    --danger: #ff7b72;
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 
-  color-scheme: dark;
+    color-scheme: dark;
+  }
 }
 
 /* ---------- Base ---------- */

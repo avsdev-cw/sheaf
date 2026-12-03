@@ -39,32 +39,35 @@
   --token-meta: #8b949e;
 }
 
-:root[data-theme='dark'] {
-  --editor-gutter-fg: #5d6573;
-  --editor-current-line: rgba(129, 140, 248, 0.08);
-  --editor-ruler: rgba(139, 147, 161, 0.22);
-  --editor-selection: rgba(129, 140, 248, 0.35);
+/* The dark colours are for the screen only: printing is always light. */
+@media not print {
+  :root[data-theme='dark'] {
+    --editor-gutter-fg: #5d6573;
+    --editor-current-line: rgba(129, 140, 248, 0.08);
+    --editor-ruler: rgba(139, 147, 161, 0.22);
+    --editor-selection: rgba(129, 140, 248, 0.35);
 
-  --git-added: #3fb950;
-  --git-modified: #e3b341;
-  --git-deleted: #ff7b72;
+    --git-added: #3fb950;
+    --git-modified: #e3b341;
+    --git-deleted: #ff7b72;
 
-  --token-heading: #79c0ff;
-  --token-marker: #6e7681;
-  --token-strong: #f0f3f6;
-  --token-link: #58a6ff;
-  --token-url: #d2a8ff;
-  --token-code: #ffa657;
-  --token-code-bg: rgba(110, 118, 129, 0.3);
-  --token-quote: #8b949e;
-  --token-list: #ff7eb6;
-  --token-string: #7ee787;
-  --token-comment: #6e7681;
-  --token-keyword: #ff7b72;
-  --token-number: #79c0ff;
-  --token-function: #d2a8ff;
-  --token-type: #ffa657;
-  --token-meta: #6e7681;
+    --token-heading: #79c0ff;
+    --token-marker: #6e7681;
+    --token-strong: #f0f3f6;
+    --token-link: #58a6ff;
+    --token-url: #d2a8ff;
+    --token-code: #ffa657;
+    --token-code-bg: rgba(110, 118, 129, 0.3);
+    --token-quote: #8b949e;
+    --token-list: #ff7eb6;
+    --token-string: #7ee787;
+    --token-comment: #6e7681;
+    --token-keyword: #ff7b72;
+    --token-number: #79c0ff;
+    --token-function: #d2a8ff;
+    --token-type: #ffa657;
+    --token-meta: #6e7681;
+  }
 }
 
 /* ---------- Layout ---------- */
