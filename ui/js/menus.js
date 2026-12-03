@@ -14,9 +14,26 @@ export function closeMenus() {
 }
 
 function closeSubmenu() {
+  cancelSubmenuClose();
+
   if (openSubmenu) {
     openSubmenu.close();
   }
+}
+
+// Moving from a sub-menu's item to the sub-menu crosses other items on the
+// way, so a sub-menu closes a moment after the pointer leaves, not at once.
+const SUBMENU_CLOSE_DELAY_MS = 300;
+let submenuCloseTimer = null;
+
+function cancelSubmenuClose() {
+  clearTimeout(submenuCloseTimer);
+  submenuCloseTimer = null;
+}
+
+function scheduleSubmenuClose() {
+  cancelSubmenuClose();
+  submenuCloseTimer = setTimeout(closeSubmenu, SUBMENU_CLOSE_DELAY_MS);
 }
 
 // ---------- Items ----------
@@ -60,7 +77,11 @@ function createButton(item, hint) {
   return button;
 }
 
-function createItem(item, close) {
+/**
+ * Makes one item. Items inside a sub-menu (`isInSubmenu`) must not close the
+ * sub-menu they are in when the pointer reaches them.
+ */
+function createItem(item, close, isInSubmenu = false) {
   if (item.separator) {
     return createSeparator();
   }
@@ -71,7 +92,10 @@ function createItem(item, close) {
 
   const button = createButton(item, item.shortcut || '');
 
-  button.addEventListener('pointerenter', closeSubmenu);
+  if (!isInSubmenu) {
+    button.addEventListener('pointerenter', scheduleSubmenuClose);
+  }
+
   button.addEventListener('click', () => {
     if (!item.keepOpen) {
       close();
@@ -102,6 +126,8 @@ function createSubmenuItem(item, close) {
   button.setAttribute('aria-haspopup', 'menu');
 
   const show = () => {
+    cancelSubmenuClose();
+
     if (openSubmenu && openSubmenu.owner === button) {
       return;
     }
@@ -113,8 +139,10 @@ function createSubmenuItem(item, close) {
     element.setAttribute('role', 'menu');
 
     for (const child of item.submenu) {
-      element.append(createItem(child, close));
+      element.append(createItem(child, close, true));
     }
+
+    element.addEventListener('pointerenter', cancelSubmenuClose);
 
     document.body.append(element);
     placeSubmenu(element, button.getBoundingClientRect());
