@@ -91,8 +91,13 @@ export function createWorkspace(app) {
 
   // ---------- Showing and hiding ----------
 
+  // A window made with "New window" starts with the pane closed and no
+  // folder, without changing what is saved for the other windows. Using the
+  // pane at all ends that.
+  let isFresh = false;
+
   function applyLayout() {
-    const isOpen = getSetting('sidebarOpen');
+    const isOpen = !isFresh && getSetting('sidebarOpen');
     const view = getSetting('sidebarView');
 
     shell.hidden = !isOpen;
@@ -110,13 +115,17 @@ export function createWorkspace(app) {
 
   /** Shows or hides the sidebar. */
   function toggle() {
-    setSetting('sidebarOpen', !getSetting('sidebarOpen'));
+    const wasOpen = !isFresh && getSetting('sidebarOpen');
+
+    isFresh = false;
+    setSetting('sidebarOpen', !wasOpen);
     applyLayout();
     app.refreshOutline();
   }
 
   /** Opens the sidebar on one of its views: 'files' or 'outline'. */
   function showView(view) {
+    isFresh = false;
     setSetting('sidebarView', view);
     setSetting('sidebarOpen', true);
     applyLayout();
@@ -134,6 +143,7 @@ export function createWorkspace(app) {
 
   /** Makes `path` the folder shown in the sidebar. */
   async function openFolder(path) {
+    isFresh = false;
     setSetting('workspaceFolder', path);
     setSetting('sidebarOpen', true);
     setSetting(
@@ -164,11 +174,12 @@ export function createWorkspace(app) {
   }
 
   /** Reopens the folder from the last session. */
-  async function restore() {
+  async function restore({ isFresh: startsFresh = false } = {}) {
+    isFresh = startsFresh;
     applyLayout();
     sidebar.setShowAll(getSetting('showAllFiles'));
 
-    const folder = getSetting('workspaceFolder');
+    const folder = isFresh ? '' : getSetting('workspaceFolder');
 
     if (folder === '') {
       await sidebar.setRoot('');

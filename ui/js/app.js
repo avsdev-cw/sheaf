@@ -32,6 +32,7 @@ import {
 } from './htmlexport.js';
 import { parse } from './markdown.js';
 import { FLAVORS } from './mdflavors.js';
+import { installContextMenus } from './contextmenu.js';
 import { createAutosaver } from './autosave.js';
 import { openPalette } from './palette.js';
 import { parseSnapshot, planRecovery, recoveredLabel } from './recovery.js';
@@ -1023,7 +1024,11 @@ function exportPdf() {
   window.addEventListener('afterprint', finish);
   window.addEventListener('focus', finishSoon);
 
-  window.print();
+  // Printing stops the page from redrawing, so wait until the menu that was
+  // used to start it has been drawn away.
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => window.print());
+  });
 }
 
 /** Reads the colours the preview stylesheet uses, in the light theme. */
@@ -1846,6 +1851,14 @@ async function start() {
     openPath(event.detail);
   });
 
+  installContextMenus({
+    getEditor: () => (activeTab ? activeTab.editor : null),
+    previewElement: preview.element,
+    onPasteDenied: () => {
+      showToast(`Pasting from the menu is not allowed here: press ${MOD_LABEL}V`);
+    },
+  });
+
   await onCloseRequested(canCloseWindow);
   await onFilesDropped(openDropped, (isOver) => {
     document.body.classList.toggle('is-dropping', isOver);
@@ -1861,7 +1874,7 @@ async function start() {
 
   await recoverDocuments();
 
-  await workspace.restore();
+  await workspace.restore({ isFresh: await isNewWindow() });
 
   if (startupFolder !== '') {
     await workspace.openFolder(startupFolder);
