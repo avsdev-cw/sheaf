@@ -14,6 +14,7 @@ const TAB = {
   modified: 1234,
   flavor: 'gfm',
   lineEnding: '\r\n',
+  encoding: 'windows-1252',
   editor: { value: 'unsaved "text"\nline two' },
 };
 
@@ -26,8 +27,27 @@ test('a snapshot survives the round trip', () => {
     modified: 1234,
     flavor: 'gfm',
     lineEnding: '\r\n',
+    encoding: 'windows-1252',
     text: 'unsaved "text"\nline two',
   });
+});
+
+test('an old snapshot without an encoding reads as UTF-8', () => {
+  const json = '{"version":1,"path":"","name":"x","text":"t","lineEnding":"\\r"}';
+  const snapshot = parseSnapshot(json);
+
+  assert.equal(snapshot.encoding, 'utf-8');
+  assert.equal(snapshot.lineEnding, '\r');
+});
+
+test('an unknown encoding or line ending falls back safely', () => {
+  const json =
+    '{"version":1,"path":"","name":"x","text":"t",' +
+    '"lineEnding":"??","encoding":"klingon"}';
+  const snapshot = parseSnapshot(json);
+
+  assert.equal(snapshot.encoding, 'utf-8');
+  assert.equal(snapshot.lineEnding, '\n');
 });
 
 test('parseSnapshot refuses anything that is not a snapshot', () => {

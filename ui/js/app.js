@@ -1739,6 +1739,8 @@ async function recoverOne(snapshot) {
     });
 
     tab?.editor.replaceAllUndoable(snapshot.text);
+    tab?.setLineEnding(snapshot.lineEnding);
+    tab?.setEncoding(snapshot.encoding);
 
     return tab;
   }
@@ -1747,7 +1749,8 @@ async function recoverOne(snapshot) {
   const tab = createTab({});
 
   tab.editor.setText(snapshot.text);
-  tab.lineEnding = snapshot.lineEnding;
+  tab.setLineEnding(snapshot.lineEnding);
+  tab.setEncoding(snapshot.encoding);
   tab.flavor = snapshot.flavor || tab.flavor;
 
   if (plan !== 'untitled') {
