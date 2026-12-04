@@ -10,6 +10,10 @@ There is no Electron and no bundled browser.
 
 > Status: early development (v0.1).
 
+![Sheaf in the light theme, showing a document in split view](docs/screenshot.png)
+
+![Sheaf in the dark theme, showing its welcome document](docs/screenshot-dark.png)
+
 ## Features
 
 ### Writing
