@@ -1,6 +1,6 @@
 # Sheaf
 
-A simple, modern, **thick-client** Markdown editor and viewer.
+A simple, modern, thick-client, Markdown editor and viewer.
 
 Sheaf is built from the ground up: the Markdown engine, the editor, the syntax
 highlighter and the diff are all written in plain JavaScript with **no
@@ -12,48 +12,73 @@ There is no Electron and no bundled browser.
 
 ## Features
 
-- **Multiple document tabs**, with unsaved-change indicators
-- **Three view modes**: side by side, editor only, preview only
+### Writing
+
 - **Syntax highlighting** in the editor (Markdown, plus code inside fences)
+- **Formatting toolbar**: bold, italic, strikethrough, code, headings, links,
+  images, lists, task lists, quotes, code blocks, tables, rules
+- **Editor niceties**: line numbers, configurable rulers, word wrap,
+  current-line highlight, list and quote continuation, indent/outdent, and
+  typing `*`, `` ` ``, `(` and similar over a selection wraps it
+- **Status bar** with the line, column and character position
+- **Undo and redo**, and **clipboard** support (native cut, copy and paste in
+  the editor and the preview)
+
+### Preview
+
 - **Live preview** that updates as you type, with synchronised scrolling
 - **Several Markdown flavours**, selectable per document:
+
   | Flavour | Adds |
   | --- | --- |
   | CommonMark | The core spec, nothing extra |
   | CommonMark + Tables | Pipe tables |
   | GitHub Flavored | Tables, strikethrough, task lists, autolinks, alerts, heading ids |
   | Extended | GFM plus footnotes, definition lists, sub/superscript, highlight, inserted text, abbreviations, emoji, front matter, `[TOC]` |
+
+- **Task boxes** in the preview tick or untick the `[ ]` / `[x]` in the text
+- **Links** open with Ctrl/Cmd+click (a link to another Markdown file opens it
+  in a tab); relative images are shown
+
+### Layout and navigation
+
+- **Multiple document tabs**, with unsaved-change indicators
+- **Three view modes**: side by side, editor only, preview only
 - **Folder pane** (Open Folder, or give a folder on the command line): a file
   tree where files open with a click, and can be created, renamed, moved by
-  dragging, deleted to the trash, and shown in the file manager; **Find in
-  files** searches the whole folder. Open documents follow renames and moves.
-- **Find and replace** with match case, whole word and regular expressions
-  (including `$1` groups), plus **Find all** in a results panel
+  dragging, deleted to the trash, and shown in the file manager. Open
+  documents follow renames and moves.
 - **Outline** of the document's headings, as a second view in the sidebar,
   following the caret
 - **Command palette** (Ctrl/Cmd+Shift+P) listing every command, and **Go to
   line** (Ctrl/Cmd+G, or `:42` in the palette)
+
+### Searching
+
+- **Find and replace** with match case, whole word and regular expressions
+  (including `$1` groups), plus **Find all** in a results panel
+- **Find in files** searches the whole open folder
+
+### Files
+
+- **Open, Save, Save As, Reload**, with automatic **file change detection**
+- **Recent files** list (the last 10 opened or saved) in the menu
 - **Crash recovery**: unsaved documents are copied to a recovery folder every
   couple of seconds and offered back if the program dies; a normal exit (after
   the usual save prompt) removes the copies
-- **Links in the preview** open with Ctrl/Cmd+click (a link to another
-  Markdown file opens it in a tab); relative images are shown
-- **Export to HTML** (a standalone page) and **Export to PDF** (Ctrl/Cmd+P): the
-  rendered document on A4 pages, always in the light theme, through the system
-  print dialog's "Save as PDF"
-- **Light and dark themes** (or follow the system), and a **text width**
-  setting that keeps wide windows to about an A4 page
-- **Clipboard**: native cut, copy and paste in the editor and the preview
-- **Open, Save, Save As, Reload**, with automatic **file change detection**,
-  and a **recent files** list (the last 10 opened or saved) in the menu
-- **Version control margin** (git): added / modified / deleted lines against `HEAD`
-- **Editor niceties**: line numbers, configurable rulers, word wrap, current-line
-  highlight, list and quote continuation, indent/outdent, typing `*`, `` ` ``,
-  `(` and similar over a selection wraps it, line, column and character
-  position in the status bar
-- **Formatting toolbar**: bold, italic, strikethrough, code, headings, links,
-  images, lists, task lists, quotes, code blocks, tables, rules
-- Light and dark themes (follows the system by default)
+- **Version control margin** (git): added / modified / deleted lines against
+  `HEAD`
+
+### Export
+
+- **Export to HTML**: a standalone page
+- **Export to PDF** (Ctrl/Cmd+P): the rendered document on A4 pages, always in
+  the light theme, through the system print dialog's "Save as PDF"
+
+### Appearance
+
+- **Light and dark themes** (or follow the system)
+- **Text width** setting that keeps wide windows to about an A4 page
 
 ## Building
 
