@@ -1,23 +1,16 @@
 // tab.js: one open document.
 
 import { Editor } from './editor.js';
+import {
+  LF,
+  applyLineEnding,
+  detectLineEnding,
+  normalizeLineEndings,
+} from './lineending.js';
 import { fileName } from './platform.js';
 
 let nextTabId = 1;
 let untitledCount = 0;
-
-/** Converts any line endings to "\n", which is what the editor works with. */
-function normalizeLineEndings(text) {
-  return text.replace(/\r\n?/g, '\n');
-}
-
-/** Returns "\r\n" if the text mostly uses Windows line endings, else "\n". */
-function detectLineEnding(text) {
-  const windows = (text.match(/\r\n/g) || []).length;
-  const unix = (text.match(/(?<!\r)\n/g) || []).length;
-
-  return windows > unix ? '\r\n' : '\n';
-}
 
 /** An open document: its editor, its file and what is known about the disk. */
 export class Tab {
@@ -30,7 +23,7 @@ export class Tab {
     this.path = path;
     this.flavor = flavor;
     this.modified = modified;
-    this.lineEnding = detectLineEnding(text);
+    this.#readLineEnding(text);
     this.savedText = normalizeLineEndings(text);
     this.untitledNumber = path === '' ? ++untitledCount : 0;
 
@@ -58,11 +51,18 @@ export class Tab {
     return this.editor.value !== this.savedText;
   }
 
+  /** Notes which line ending `text` (as read from disk) uses. */
+  #readLineEnding(text) {
+    const { ending, isMixed, counts } = detectLineEnding(text, LF);
+
+    this.lineEnding = ending;
+    this.lineEndingMixed = isMixed;
+    this.lineEndingCounts = counts;
+  }
+
   /** The text to write to disk, with the file's original line endings. */
   textForDisk() {
-    const text = this.editor.value;
-
-    return this.lineEnding === '\r\n' ? text.replace(/\n/g, '\r\n') : text;
+    return applyLineEnding(this.editor.value, this.lineEnding);
   }
 
   /** Records that the editor's text is now what is on disk at `path`. */
@@ -75,7 +75,7 @@ export class Tab {
 
   /** Replaces the text with what is on disk (undo can bring edits back). */
   loadFromDisk(text, modified) {
-    this.lineEnding = detectLineEnding(text);
+    this.#readLineEnding(text);
     this.savedText = normalizeLineEndings(text);
     this.modified = modified;
     this.externalState = '';
