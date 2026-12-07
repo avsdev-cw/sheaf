@@ -417,6 +417,19 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
+.status-button {
+  padding: 1px 6px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.status-button:hover {
+  background: var(--bg-hover);
+}
+
 .status-select {
   padding: 1px 4px;
   color: inherit;

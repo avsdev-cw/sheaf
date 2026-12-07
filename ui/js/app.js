@@ -1,6 +1,11 @@
 // app.js: the Sheaf application. Creates the window's pieces and connects them.
 
 import { askQuestion, askText, showToast } from './dialogs.js';
+import {
+  LINE_ENDINGS,
+  describeCounts,
+  lineEndingFromName,
+} from './lineending.js';
 import { closeMenus, openMenu } from './menus.js';
 import {
   directoryName,
@@ -105,17 +110,27 @@ const elements = {
 
 const preview = new Preview();
 const autosaver = createAutosaver();
-const statusBar = new StatusBar(elements.statusbar, (flavor) => {
-  if (activeTab) {
-    activeTab.flavor = flavor;
-    renderPreview();
-  }
+const statusBar = new StatusBar(elements.statusbar, {
+  onFlavorChange: (flavor) => {
+    if (activeTab) {
+      activeTab.flavor = flavor;
+      renderPreview();
+    }
+  },
+  onLineEndingClick: (button) => openLineEndingMenu(button),
+  onEncodingClick: (button) => openEncodingMenu(button),
 });
 
 // ---------- Tab list ----------
 
 function createTab({ path = '', text = '', modified = 0 }) {
-  const tab = new Tab({ path, text, modified, flavor: getSetting('flavor') });
+  const tab = new Tab({
+    path,
+    text,
+    modified,
+    flavor: getSetting('flavor'),
+    lineEnding: lineEndingFromName(getSetting('defaultLineEnding')),
+  });
   const { editor } = tab;
 
   editor.setOption('wordWrap', getSetting('wordWrap'));
@@ -325,8 +340,72 @@ function updateStatus() {
     stats: activeTab.editor.getStats(),
     gitSummary: activeTab.editor.getGitSummary(),
     lineEnding: activeTab.lineEnding,
+    lineEndingInfo: {
+      isMixed: activeTab.lineEndingMixed,
+      counts: activeTab.lineEndingCounts,
+    },
+    encoding: activeTab.encoding,
     flavor: activeTab.flavor,
   });
+}
+
+// ---------- Line ending and encoding ----------
+
+/** Updates everything that shows a document's line ending or encoding. */
+function documentFormatChanged(tab) {
+  refreshDirtyIndicator(tab);
+  updateStatus();
+  autosaver.schedule(tab);
+}
+
+function lineEndingMenuItems(tab) {
+  return LINE_ENDINGS.map(({ value, label }) => ({
+    label,
+    isChecked: tab.lineEnding === value && !tab.lineEndingMixed,
+    action: () => {
+      tab.setLineEnding(value);
+      documentFormatChanged(tab);
+    },
+  }));
+}
+
+function openLineEndingMenu(button) {
+  if (activeTab) {
+    openMenu(button, lineEndingMenuItems(activeTab), 'right', 'above');
+  }
+}
+
+function openEncodingMenu() {}
+
+/**
+ * A file that mixes line endings is made uniform when it is saved, so the
+ * user chooses which one. Returns false if they cancel.
+ */
+async function chooseLineEndingForMixed(tab) {
+  const choice = await askQuestion({
+    title: 'Mixed line endings',
+    message:
+      `${tab.name} uses more than one kind of line ending ` +
+      `(${describeCounts(tab.lineEndingCounts)}). ` +
+      'Saving will make them all the same. Which should it use?',
+    buttons: [
+      ...LINE_ENDINGS.map(({ value, label }) => ({
+        label,
+        value,
+        isPrimary: value === tab.lineEnding,
+      })),
+      { label: 'Cancel', value: null },
+    ],
+    cancelValue: null,
+  });
+
+  if (choice === null) {
+    return false;
+  }
+
+  tab.setLineEnding(choice);
+
+  return true;
 }
 
 // ---------- Scroll syncing ----------
@@ -495,6 +574,10 @@ async function saveTab(tab, { forceDialog = false } = {}) {
       return false;
     }
   } else if (!(await confirmOverwrite(tab))) {
+    return false;
+  }
+
+  if (tab.lineEndingMixed && !(await chooseLineEndingForMixed(tab))) {
     return false;
   }
 
@@ -1296,6 +1379,16 @@ function paletteCommands() {
       shortcut: '',
       action: () => setSetting('paneWidth', id),
     })),
+    ...LINE_ENDINGS.map(({ value, label }) => ({
+      label: `Line ending: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab) {
+          activeTab.setLineEnding(value);
+          documentFormatChanged(activeTab);
+        }
+      },
+    })),
   ];
 
   return [
@@ -1370,6 +1463,19 @@ function settingsMenuItems() {
         openMenu(elements.settingsButton, settingsMenuItems(), 'right');
       },
     })),
+    { separator: true },
+    {
+      label: 'Line ending for new documents',
+      submenu: LINE_ENDINGS.map(({ label }) => ({
+        label,
+        isChecked: getSetting('defaultLineEnding') === label.toLowerCase(),
+        keepOpen: true,
+        action: () => {
+          setSetting('defaultLineEnding', label.toLowerCase());
+          openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+        },
+      })),
+    },
     { separator: true },
     ...[
       ['Word wrap', 'wordWrap'],
