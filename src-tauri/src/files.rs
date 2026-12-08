@@ -3,15 +3,21 @@
 //! Nothing in this module depends on Tauri, so it can be unit-tested with a
 //! plain `cargo test`. The commands in `main.rs` are thin wrappers around it.
 
+use crate::encodings::{self, Decoded, Encoding};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
 /// A text file read from disk.
+#[derive(Debug)]
 pub struct FileText {
     /// The contents, without a leading byte order mark.
     pub content: String,
+    /// The encoding the bytes were read with.
+    pub encoding: Encoding,
+    /// True if the encoding was a fallback, so the user should be told.
+    pub guessed: bool,
     /// When the file was last modified, in milliseconds since the Unix epoch.
     pub modified: u64,
     /// The size of the file in bytes.
@@ -26,7 +32,6 @@ pub struct FileStatus {
     pub size: u64,
 }
 
-const BYTE_ORDER_MARK: &str = "\u{feff}";
 const ALLOWED_URL_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
 
 fn modified_millis(metadata: &fs::Metadata) -> u64 {
@@ -38,30 +43,57 @@ fn modified_millis(metadata: &fs::Metadata) -> u64 {
         .unwrap_or(0)
 }
 
-/// Reads a UTF-8 text file.
+/// Reads a text file, working out its encoding (see `encodings::detect`).
 pub fn read_text(path: &Path) -> Result<FileText, String> {
+    read_with(path, encodings::detect)
+}
+
+/// Reads a text file as the given encoding, whatever the bytes look like.
+pub fn read_text_as(
+    path: &Path,
+    encoding: Encoding,
+) -> Result<FileText, String> {
+    read_with(path, |bytes| {
+        Ok(Decoded {
+            text: encodings::decode(bytes, encoding)?,
+            encoding,
+            guessed: false,
+        })
+    })
+}
+
+fn read_with(
+    path: &Path,
+    decode: impl FnOnce(&[u8]) -> Result<Decoded, String>,
+) -> Result<FileText, String> {
     let bytes = fs::read(path)
         .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
     let metadata = fs::metadata(path)
         .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
 
-    let text = String::from_utf8(bytes)
-        .map_err(|_| format!("{} is not a UTF-8 text file", path.display()))?;
-    let content = text
-        .strip_prefix(BYTE_ORDER_MARK)
-        .unwrap_or(&text)
-        .to_string();
+    let decoded = decode(&bytes)
+        .map_err(|reason| format!("{}: {}", path.display(), reason))?;
 
     Ok(FileText {
-        content,
+        content: decoded.text,
+        encoding: decoded.encoding,
+        guessed: decoded.guessed,
         modified: modified_millis(&metadata),
         size: metadata.len(),
     })
 }
 
-/// Writes a text file and returns its new modified time in milliseconds.
-pub fn write_text(path: &Path, content: &str) -> Result<u64, String> {
-    fs::write(path, content)
+/// Writes a text file in the given encoding and returns its new modified
+/// time in milliseconds. Fails, writing nothing, if the text holds a
+/// character the encoding cannot represent.
+pub fn write_text(
+    path: &Path,
+    content: &str,
+    encoding: Encoding,
+) -> Result<u64, String> {
+    let bytes = encodings::encode(content, encoding)?;
+
+    fs::write(path, bytes)
         .map_err(|err| format!("cannot write {}: {}", path.display(), err))?;
     let metadata = fs::metadata(path)
         .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
@@ -304,7 +336,8 @@ mod tests {
         let dir = TempDir::new("roundtrip");
         let path = dir.0.join("note.md");
 
-        let modified = write_text(&path, "# Hello\n").expect("write");
+        let modified =
+            write_text(&path, "# Hello\n", Encoding::Utf8).expect("write");
         let file = read_text(&path).expect("read");
 
         assert_eq!(file.content, "# Hello\n");
@@ -313,30 +346,75 @@ mod tests {
     }
 
     #[test]
-    fn read_strips_a_byte_order_mark() {
+    fn read_notes_a_byte_order_mark_and_write_keeps_it() {
         let dir = TempDir::new("bom");
         let path = dir.0.join("bom.md");
         fs::write(&path, "\u{feff}text").expect("write");
 
-        assert_eq!(read_text(&path).expect("read").content, "text");
+        let file = read_text(&path).expect("read");
+
+        assert_eq!(file.content, "text");
+        assert_eq!(file.encoding, Encoding::Utf8Bom);
+
+        write_text(&path, &file.content, file.encoding).expect("write");
+
+        assert_eq!(fs::read(&path).expect("bytes"), b"\xef\xbb\xbftext");
     }
 
     #[test]
-    fn read_rejects_invalid_utf8() {
+    fn read_falls_back_to_windows_1252_and_says_so() {
+        let dir = TempDir::new("latin");
+        let path = dir.0.join("latin.md");
+        fs::write(&path, b"caf\xe9").expect("write");
+
+        let file = read_text(&path).expect("read");
+
+        assert_eq!(file.content, "caf\u{e9}");
+        assert_eq!(file.encoding, Encoding::Windows1252);
+        assert!(file.guessed);
+    }
+
+    #[test]
+    fn read_as_uses_the_encoding_asked_for() {
+        let dir = TempDir::new("reopen");
+        let path = dir.0.join("reopen.md");
+        fs::write(&path, "caf\u{e9}".as_bytes()).expect("write");
+
+        let file = read_text_as(&path, Encoding::Latin1).expect("read");
+
+        assert_eq!(file.content, "caf\u{c3}\u{a9}");
+        assert!(!file.guessed);
+    }
+
+    #[test]
+    fn read_rejects_binary_files() {
         let dir = TempDir::new("binary");
         let path = dir.0.join("binary.md");
-        fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).expect("write");
+        fs::write(&path, [0x89, 0x50, 0x00, 0x01, 0x00]).expect("write");
 
-        let error = read_text(&path).err().expect("an error");
+        let error = read_text(&path).expect_err("an error");
 
-        assert!(error.contains("not a UTF-8 text file"), "{}", error);
+        assert!(error.contains("binary"), "{}", error);
+    }
+
+    #[test]
+    fn write_refuses_characters_the_encoding_cannot_hold() {
+        let dir = TempDir::new("unmappable");
+        let path = dir.0.join("keep.md");
+        fs::write(&path, "original").expect("write");
+
+        let error = write_text(&path, "\u{20ac}", Encoding::Latin1)
+            .expect_err("an error");
+
+        assert_eq!(error, "unmappable:\u{20ac}");
+        assert_eq!(fs::read_to_string(&path).expect("read"), "original");
     }
 
     #[test]
     fn read_reports_a_missing_file() {
         let dir = TempDir::new("missing");
 
-        let error = read_text(&dir.0.join("nope.md")).err().expect("an error");
+        let error = read_text(&dir.0.join("nope.md")).expect_err("an error");
 
         assert!(error.starts_with("cannot read "), "{}", error);
     }
@@ -348,7 +426,7 @@ mod tests {
 
         assert!(status(&path).is_none());
 
-        write_text(&path, "x").expect("write");
+        write_text(&path, "x", Encoding::Utf8).expect("write");
 
         assert_eq!(status(&path).expect("status").size, 1);
     }
@@ -362,7 +440,7 @@ mod tests {
             return; // git is not installed here
         }
 
-        write_text(&path, "committed\n").expect("write");
+        write_text(&path, "committed\n", Encoding::Utf8).expect("write");
         assert!(run_git(&dir.0, &["add", "doc.md"]));
         assert!(run_git(
             &dir.0,
@@ -378,7 +456,7 @@ mod tests {
             ],
         ));
 
-        write_text(&path, "edited\n").expect("write");
+        write_text(&path, "edited\n", Encoding::Utf8).expect("write");
 
         assert_eq!(git_head_content(&path).as_deref(), Some("committed\n"));
     }
@@ -387,7 +465,7 @@ mod tests {
     fn git_head_content_is_none_outside_a_repository_or_for_new_files() {
         let dir = TempDir::new("nogit");
         let path = dir.0.join("loose.md");
-        write_text(&path, "x").expect("write");
+        write_text(&path, "x", Encoding::Utf8).expect("write");
 
         assert_eq!(git_head_content(&path), None);
     }

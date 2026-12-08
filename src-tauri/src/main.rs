@@ -10,6 +10,7 @@
 // Do not open a console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod encodings;
 mod files;
 mod recovery;
 
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
+use encodings::Encoding;
 use serde::Serialize;
 use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -30,8 +32,22 @@ const MARKDOWN_EXTENSIONS: [&str; 5] =
 #[derive(Serialize)]
 struct FileContents {
     content: String,
+    encoding: String,
+    guessed: bool,
     modified: u64,
     size: u64,
+}
+
+impl From<files::FileText> for FileContents {
+    fn from(file: files::FileText) -> Self {
+        FileContents {
+            content: file.content,
+            encoding: file.encoding.id().to_string(),
+            guessed: file.guessed,
+            modified: file.modified,
+            size: file.size,
+        }
+    }
 }
 
 /// One entry of `list_dir`.
@@ -52,22 +68,42 @@ struct FileInfo {
 
 // ---------- File commands ----------
 
-/// Reads a UTF-8 text file.
-#[tauri::command]
-async fn read_file(path: String) -> Result<FileContents, String> {
-    let file = files::read_text(Path::new(&path))?;
-
-    Ok(FileContents {
-        content: file.content,
-        modified: file.modified,
-        size: file.size,
-    })
+/// The encoding with the given name, or an error naming it.
+fn parse_encoding(id: &str) -> Result<Encoding, String> {
+    Encoding::from_id(id).ok_or_else(|| format!("unknown encoding {}", id))
 }
 
-/// Writes a text file and returns its new modified time in milliseconds.
+/// Reads a text file, working out its encoding.
 #[tauri::command]
-async fn write_file(path: String, content: String) -> Result<u64, String> {
-    files::write_text(Path::new(&path), &content)
+async fn read_file(path: String) -> Result<FileContents, String> {
+    files::read_text(Path::new(&path)).map(FileContents::from)
+}
+
+/// Reads a text file as the named encoding.
+#[tauri::command]
+async fn read_file_as(
+    path: String,
+    encoding: String,
+) -> Result<FileContents, String> {
+    let encoding = parse_encoding(&encoding)?;
+
+    files::read_text_as(Path::new(&path), encoding).map(FileContents::from)
+}
+
+/// Writes a text file (UTF-8 unless an encoding is named) and returns its
+/// new modified time in milliseconds.
+#[tauri::command]
+async fn write_file(
+    path: String,
+    content: String,
+    encoding: Option<String>,
+) -> Result<u64, String> {
+    let encoding = match encoding {
+        Some(id) => parse_encoding(&id)?,
+        None => Encoding::Utf8,
+    };
+
+    files::write_text(Path::new(&path), &content, encoding)
 }
 
 /// Returns a file's modified time and size, or nothing if it is gone.
@@ -429,6 +465,7 @@ fn main() {
         .manage(RecoveryState::default())
         .invoke_handler(tauri::generate_handler![
             read_file,
+            read_file_as,
             write_file,
             stat_file,
             git_head_content,
