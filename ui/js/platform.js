@@ -29,13 +29,36 @@ export function directoryName(path) {
 
 // A tiny in-memory file system, so the UI can be exercised without Tauri.
 // A test can pre-load it by defining `window.__SHEAF_FILES__` ({ path: text })
-// before the page's scripts run.
+// before the page's scripts run. A value may also be `{ content, encoding,
+// guessed }` to pretend a file was read in another encoding.
 const memoryFiles = new Map(
-  Object.entries(window.__SHEAF_FILES__ || {}).map(([path, content]) => [
-    path,
-    { content, modified: Date.now() },
-  ]),
+  Object.entries(window.__SHEAF_FILES__ || {}).map(([path, value]) => {
+    const file = typeof value === 'string' ? { content: value } : value;
+
+    return [path, { encoding: 'utf-8', guessed: false, ...file, modified: Date.now() }];
+  }),
 );
+
+// The characters Windows-1252 has beyond Latin 1 (the real check is in Rust).
+const WINDOWS_1252_EXTRAS = '€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ';
+
+/** Mirrors the Rust side: throws `unmappable:X` for a character that is lost. */
+function memoryCheckEncodable(content, encoding) {
+  const isLimited = encoding === 'iso-8859-1' || encoding === 'windows-1252';
+
+  if (!isLimited) {
+    return;
+  }
+
+  for (const character of content) {
+    const isExtra =
+      encoding === 'windows-1252' && WINDOWS_1252_EXTRAS.includes(character);
+
+    if (character.codePointAt(0) > 0xff && !isExtra) {
+      throw new Error(`unmappable:${character}`);
+    }
+  }
+}
 
 function memoryRead(path) {
   const file = memoryFiles.get(path);
@@ -45,14 +68,18 @@ function memoryRead(path) {
 
   return {
     content: file.content,
+    encoding: file.encoding,
+    guessed: file.guessed,
     modified: file.modified,
     size: file.content.length,
   };
 }
 
-function memoryWrite(path, content) {
+function memoryWrite(path, content, encoding = 'utf-8') {
+  memoryCheckEncodable(content, encoding);
+
   const modified = Date.now();
-  memoryFiles.set(path, { content, modified });
+  memoryFiles.set(path, { content, modified, encoding, guessed: false });
 
   return modified;
 }
@@ -122,13 +149,22 @@ function memoryMove(from, to) {
 }
 
 /** For tests in a browser: create or change a file in the fake file system. */
-export function setMemoryFile(path, content) {
-  return memoryWrite(path, content);
+export function setMemoryFile(path, content, encoding = 'utf-8') {
+  return memoryWrite(path, content, encoding);
+}
+
+/** For tests in a browser: the encoding a fake file was last written in. */
+export function memoryFileEncoding(path) {
+  return memoryFiles.get(path)?.encoding ?? null;
 }
 
 // ---------- Files ----------
 
-/** Reads a text file: `{ content, modified, size }` (modified is in ms). */
+/**
+ * Reads a text file, working out its encoding:
+ * `{ content, encoding, guessed, modified, size }` (modified is in ms).
+ * `guessed` is true when the encoding was a fallback.
+ */
 export async function readFile(path) {
   if (!isNative) {
     return memoryRead(path);
@@ -137,13 +173,25 @@ export async function readFile(path) {
   return tauri.core.invoke('read_file', { path });
 }
 
-/** Writes a text file and returns its new modified time in ms. */
-export async function writeFile(path, content) {
+/** Reads a text file as the given encoding. The result is as for readFile. */
+export async function readFileAs(path, encoding) {
   if (!isNative) {
-    return memoryWrite(path, content);
+    return { ...memoryRead(path), encoding, guessed: false };
   }
 
-  return tauri.core.invoke('write_file', { path, content });
+  return tauri.core.invoke('read_file_as', { path, encoding });
+}
+
+/**
+ * Writes a text file and returns its new modified time in ms. It fails with
+ * an error starting "unmappable:" if `encoding` cannot hold a character.
+ */
+export async function writeFile(path, content, encoding = 'utf-8') {
+  if (!isNative) {
+    return memoryWrite(path, content, encoding);
+  }
+
+  return tauri.core.invoke('write_file', { path, content, encoding });
 }
 
 /** Returns `{ modified, size }`, or null if the file no longer exists. */

@@ -6,6 +6,7 @@ import {
   describeCounts,
   lineEndingFromName,
 } from './lineending.js';
+import { encodingLabel } from './encodings.js';
 import { closeMenus, openMenu } from './menus.js';
 import {
   directoryName,
@@ -123,11 +124,12 @@ const statusBar = new StatusBar(elements.statusbar, {
 
 // ---------- Tab list ----------
 
-function createTab({ path = '', text = '', modified = 0 }) {
+function createTab({ path = '', text = '', modified = 0, encoding }) {
   const tab = new Tab({
     path,
     text,
     modified,
+    encoding,
     flavor: getSetting('flavor'),
     lineEnding: lineEndingFromName(getSetting('defaultLineEnding')),
   });
@@ -494,7 +496,19 @@ async function openPath(
     rememberRecent(path);
   }
 
-  const tab = createTab({ path, text: file.content, modified: file.modified });
+  const tab = createTab({
+    path,
+    text: file.content,
+    modified: file.modified,
+    encoding: file.encoding,
+  });
+
+  if (file.guessed) {
+    showToast(
+      `${tab.name} was opened as ${encodingLabel(file.encoding)}, which is ` +
+        'a guess. Click the encoding in the status bar to choose another.',
+    );
+  }
 
   removeUntouchedUntitled(tab);
   activateTab(tab, { shouldFocus });
@@ -582,7 +596,7 @@ async function saveTab(tab, { forceDialog = false } = {}) {
   }
 
   try {
-    const modified = await writeFile(path, tab.textForDisk());
+    const modified = await writeFile(path, tab.textForDisk(), tab.encoding);
 
     tab.markSaved(path, modified);
     autosaver.flushNow(tab);
@@ -630,7 +644,7 @@ async function reloadTab(tab, { force = false } = {}) {
   try {
     const file = await readFile(tab.path);
 
-    tab.loadFromDisk(file.content, file.modified);
+    tab.loadFromDisk(file.content, file.modified, file.encoding);
     autosaver.flushNow(tab);
   } catch (err) {
     showToast(`Could not reload ${tab.name}: ${err}`);
