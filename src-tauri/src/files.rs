@@ -411,6 +411,30 @@ mod tests {
     }
 
     #[test]
+    fn opening_and_saving_without_changes_keeps_every_byte() {
+        let dir = TempDir::new("exact");
+        let files: [(&str, &[u8]); 7] = [
+            ("crlf", b"# one\r\ntwo\r\n"),
+            ("cr", b"old mac\rline two\r"),
+            ("no-final-newline", b"text"),
+            ("bom", b"\xef\xbb\xbf# bom\nfine\n"),
+            ("utf16", b"\xff\xfe#\x00 \x00h\x00i\x00\n\x00"),
+            ("latin", b"caf\xe9 \x93q\x94\r\nline\r\n"),
+            ("utf8", "caf\u{e9} \u{1f600}\n".as_bytes()),
+        ];
+
+        for (name, bytes) in files {
+            let path = dir.0.join(format!("{}.md", name));
+            fs::write(&path, bytes).expect("write");
+
+            let file = read_text(&path).expect("read");
+            write_text(&path, &file.content, file.encoding).expect("write");
+
+            assert_eq!(fs::read(&path).expect("bytes"), bytes, "{}", name);
+        }
+    }
+
+    #[test]
     fn read_reports_a_missing_file() {
         let dir = TempDir::new("missing");
 
