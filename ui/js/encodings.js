@@ -41,7 +41,7 @@ export function encodingLabel(id) {
  * with "unmappable:" followed by the character.
  */
 export function unmappableCharacter(error) {
-  const text = String(error);
+  const text = error instanceof Error ? error.message : String(error);
   const marker = 'unmappable:';
 
   if (!text.startsWith(marker)) {

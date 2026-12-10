@@ -33,5 +33,6 @@ test('has a label for every encoding', () => {
 test('recognises an unmappable character error', () => {
   assert.equal(unmappableCharacter('unmappable:€'), '€');
   assert.equal(unmappableCharacter('unmappable:😀 more'), '😀');
+  assert.equal(unmappableCharacter(new Error('unmappable:€')), '€');
   assert.equal(unmappableCharacter('cannot write /x: denied'), null);
 });

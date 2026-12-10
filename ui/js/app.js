@@ -6,7 +6,12 @@ import {
   describeCounts,
   lineEndingFromName,
 } from './lineending.js';
-import { encodingLabel } from './encodings.js';
+import {
+  ENCODINGS,
+  encodingLabel,
+  toEncoding,
+  unmappableCharacter,
+} from './encodings.js';
 import { closeMenus, openMenu } from './menus.js';
 import {
   directoryName,
@@ -26,6 +31,7 @@ import {
   recoveryOrphans,
   recoveryStart,
   readFile,
+  readFileAs,
   setWindowTitle,
   startupFiles,
   statFile,
@@ -125,11 +131,13 @@ const statusBar = new StatusBar(elements.statusbar, {
 // ---------- Tab list ----------
 
 function createTab({ path = '', text = '', modified = 0, encoding }) {
+  const isNew = path === '';
+
   const tab = new Tab({
     path,
     text,
     modified,
-    encoding,
+    encoding: isNew ? toEncoding(getSetting('defaultEncoding')) : encoding,
     flavor: getSetting('flavor'),
     lineEnding: lineEndingFromName(getSetting('defaultLineEnding')),
   });
@@ -377,7 +385,70 @@ function openLineEndingMenu(button) {
   }
 }
 
-function openEncodingMenu() {}
+function encodingMenuItems(tab) {
+  const reopen = ENCODINGS.map(({ id, label }) => ({
+    label,
+    isChecked: tab.encoding === id,
+    action: () => reloadTab(tab, { encoding: id }),
+  }));
+
+  const saveWith = ENCODINGS.map(({ id, label }) => ({
+    label,
+    isChecked: tab.encoding === id,
+    action: () => {
+      tab.setEncoding(id);
+      documentFormatChanged(tab);
+    },
+  }));
+
+  return [
+    {
+      label: 'Reopen with encoding',
+      title: 'Read the file from disk again, as a different encoding',
+      isDisabled: tab.path === '',
+      submenu: reopen,
+    },
+    {
+      label: 'Save with encoding',
+      title: 'Write the file in a different encoding the next time it is saved',
+      submenu: saveWith,
+    },
+  ];
+}
+
+function openEncodingMenu(button) {
+  if (activeTab) {
+    openMenu(button, encodingMenuItems(activeTab), 'right', 'above');
+  }
+}
+
+/**
+ * A character cannot be written in the document's encoding. Offers UTF-8
+ * instead, which can hold anything, and saves again if it is accepted.
+ */
+async function saveAfterUnmappable(tab, character, options) {
+  const answer = await askQuestion({
+    title: 'Cannot save in this encoding',
+    message:
+      `${tab.name} contains "${character}", which ` +
+      `${encodingLabel(tab.encoding)} cannot hold. Nothing was written. ` +
+      'Save it as UTF-8 instead?',
+    buttons: [
+      { label: 'Save as UTF-8', value: true, isPrimary: true },
+      { label: 'Cancel', value: false },
+    ],
+    cancelValue: false,
+  });
+
+  if (!answer) {
+    return false;
+  }
+
+  tab.setEncoding('utf-8');
+  documentFormatChanged(tab);
+
+  return saveTab(tab, options);
+}
 
 /**
  * A file that mixes line endings is made uniform when it is saved, so the
@@ -602,6 +673,12 @@ async function saveTab(tab, { forceDialog = false } = {}) {
     autosaver.flushNow(tab);
     rememberRecent(path);
   } catch (err) {
+    const character = unmappableCharacter(err);
+
+    if (character !== null) {
+      return saveAfterUnmappable(tab, character, { forceDialog });
+    }
+
     showToast(`Could not save ${tab.name}: ${err}`);
 
     return false;
@@ -618,7 +695,7 @@ async function saveTab(tab, { forceDialog = false } = {}) {
   return true;
 }
 
-async function reloadTab(tab, { force = false } = {}) {
+async function reloadTab(tab, { force = false, encoding = '' } = {}) {
   if (tab.path === '') {
     return;
   }
@@ -642,7 +719,9 @@ async function reloadTab(tab, { force = false } = {}) {
   }
 
   try {
-    const file = await readFile(tab.path);
+    const file = encoding
+      ? await readFileAs(tab.path, encoding)
+      : await readFile(tab.path);
 
     tab.loadFromDisk(file.content, file.modified, file.encoding);
     autosaver.flushNow(tab);
@@ -1393,6 +1472,25 @@ function paletteCommands() {
       shortcut: '',
       action: () => setSetting('paneWidth', id),
     })),
+    ...ENCODINGS.map(({ id, label }) => ({
+      label: `Save with encoding: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab) {
+          activeTab.setEncoding(id);
+          documentFormatChanged(activeTab);
+        }
+      },
+    })),
+    ...ENCODINGS.map(({ id, label }) => ({
+      label: `Reopen with encoding: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab && activeTab.path !== '') {
+          reloadTab(activeTab, { encoding: id });
+        }
+      },
+    })),
     ...LINE_ENDINGS.map(({ value, label }) => ({
       label: `Line ending: ${label}`,
       shortcut: '',
@@ -1486,6 +1584,18 @@ function settingsMenuItems() {
         keepOpen: true,
         action: () => {
           setSetting('defaultLineEnding', label.toLowerCase());
+          openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+        },
+      })),
+    },
+    {
+      label: 'Encoding for new documents',
+      submenu: ENCODINGS.map(({ id, label }) => ({
+        label,
+        isChecked: getSetting('defaultEncoding') === id,
+        keepOpen: true,
+        action: () => {
+          setSetting('defaultEncoding', id);
           openMenu(elements.settingsButton, settingsMenuItems(), 'right');
         },
       })),
