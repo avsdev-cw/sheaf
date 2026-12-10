@@ -1,6 +1,17 @@
 // app.js: the Sheaf application. Creates the window's pieces and connects them.
 
 import { askQuestion, askText, showToast } from './dialogs.js';
+import {
+  LINE_ENDINGS,
+  describeCounts,
+  lineEndingFromName,
+} from './lineending.js';
+import {
+  ENCODINGS,
+  encodingLabel,
+  toEncoding,
+  unmappableCharacter,
+} from './encodings.js';
 import { closeMenus, openMenu } from './menus.js';
 import {
   directoryName,
@@ -20,6 +31,7 @@ import {
   recoveryOrphans,
   recoveryStart,
   readFile,
+  readFileAs,
   setWindowTitle,
   startupFiles,
   statFile,
@@ -105,17 +117,30 @@ const elements = {
 
 const preview = new Preview();
 const autosaver = createAutosaver();
-const statusBar = new StatusBar(elements.statusbar, (flavor) => {
-  if (activeTab) {
-    activeTab.flavor = flavor;
-    renderPreview();
-  }
+const statusBar = new StatusBar(elements.statusbar, {
+  onFlavorChange: (flavor) => {
+    if (activeTab) {
+      activeTab.flavor = flavor;
+      renderPreview();
+    }
+  },
+  onLineEndingClick: (button) => openLineEndingMenu(button),
+  onEncodingClick: (button) => openEncodingMenu(button),
 });
 
 // ---------- Tab list ----------
 
-function createTab({ path = '', text = '', modified = 0 }) {
-  const tab = new Tab({ path, text, modified, flavor: getSetting('flavor') });
+function createTab({ path = '', text = '', modified = 0, encoding }) {
+  const isNew = path === '';
+
+  const tab = new Tab({
+    path,
+    text,
+    modified,
+    encoding: isNew ? toEncoding(getSetting('defaultEncoding')) : encoding,
+    flavor: getSetting('flavor'),
+    lineEnding: lineEndingFromName(getSetting('defaultLineEnding')),
+  });
   const { editor } = tab;
 
   editor.setOption('wordWrap', getSetting('wordWrap'));
@@ -325,8 +350,135 @@ function updateStatus() {
     stats: activeTab.editor.getStats(),
     gitSummary: activeTab.editor.getGitSummary(),
     lineEnding: activeTab.lineEnding,
+    lineEndingInfo: {
+      isMixed: activeTab.lineEndingMixed,
+      counts: activeTab.lineEndingCounts,
+    },
+    encoding: activeTab.encoding,
     flavor: activeTab.flavor,
   });
+}
+
+// ---------- Line ending and encoding ----------
+
+/** Updates everything that shows a document's line ending or encoding. */
+function documentFormatChanged(tab) {
+  refreshDirtyIndicator(tab);
+  updateStatus();
+  autosaver.schedule(tab);
+}
+
+function lineEndingMenuItems(tab) {
+  return LINE_ENDINGS.map(({ value, label }) => ({
+    label,
+    isChecked: tab.lineEnding === value && !tab.lineEndingMixed,
+    action: () => {
+      tab.setLineEnding(value);
+      documentFormatChanged(tab);
+    },
+  }));
+}
+
+function openLineEndingMenu(button) {
+  if (activeTab) {
+    openMenu(button, lineEndingMenuItems(activeTab), 'right', 'above');
+  }
+}
+
+function encodingMenuItems(tab) {
+  const reopen = ENCODINGS.map(({ id, label }) => ({
+    label,
+    isChecked: tab.encoding === id,
+    action: () => reloadTab(tab, { encoding: id }),
+  }));
+
+  const saveWith = ENCODINGS.map(({ id, label }) => ({
+    label,
+    isChecked: tab.encoding === id,
+    action: () => {
+      tab.setEncoding(id);
+      documentFormatChanged(tab);
+    },
+  }));
+
+  return [
+    {
+      label: 'Reopen with encoding',
+      title: 'Read the file from disk again, as a different encoding',
+      isDisabled: tab.path === '',
+      submenu: reopen,
+    },
+    {
+      label: 'Save with encoding',
+      title: 'Write the file in a different encoding the next time it is saved',
+      submenu: saveWith,
+    },
+  ];
+}
+
+function openEncodingMenu(button) {
+  if (activeTab) {
+    openMenu(button, encodingMenuItems(activeTab), 'right', 'above');
+  }
+}
+
+/**
+ * A character cannot be written in the document's encoding. Offers UTF-8
+ * instead, which can hold anything, and saves again if it is accepted.
+ */
+async function saveAfterUnmappable(tab, character, options) {
+  const answer = await askQuestion({
+    title: 'Cannot save in this encoding',
+    message:
+      `${tab.name} contains "${character}", which ` +
+      `${encodingLabel(tab.encoding)} cannot hold. Nothing was written. ` +
+      'Save it as UTF-8 instead?',
+    buttons: [
+      { label: 'Save as UTF-8', value: true, isPrimary: true },
+      { label: 'Cancel', value: false },
+    ],
+    cancelValue: false,
+  });
+
+  if (!answer) {
+    return false;
+  }
+
+  tab.setEncoding('utf-8');
+  documentFormatChanged(tab);
+
+  return saveTab(tab, options);
+}
+
+/**
+ * A file that mixes line endings is made uniform when it is saved, so the
+ * user chooses which one. Returns false if they cancel.
+ */
+async function chooseLineEndingForMixed(tab) {
+  const choice = await askQuestion({
+    title: 'Mixed line endings',
+    message:
+      `${tab.name} uses more than one kind of line ending ` +
+      `(${describeCounts(tab.lineEndingCounts)}). ` +
+      'Saving will make them all the same. Which should it use?',
+    buttons: [
+      ...LINE_ENDINGS.map(({ value, label }) => ({
+        label,
+        value,
+        isPrimary: value === tab.lineEnding,
+      })),
+      { label: 'Cancel', value: null },
+    ],
+    cancelValue: null,
+  });
+
+  if (choice === null) {
+    return false;
+  }
+
+  tab.setLineEnding(choice);
+
+  return true;
 }
 
 // ---------- Scroll syncing ----------
@@ -415,7 +567,19 @@ async function openPath(
     rememberRecent(path);
   }
 
-  const tab = createTab({ path, text: file.content, modified: file.modified });
+  const tab = createTab({
+    path,
+    text: file.content,
+    modified: file.modified,
+    encoding: file.encoding,
+  });
+
+  if (file.guessed) {
+    showToast(
+      `${tab.name} was opened as ${encodingLabel(file.encoding)}, which is ` +
+        'a guess. Click the encoding in the status bar to choose another.',
+    );
+  }
 
   removeUntouchedUntitled(tab);
   activateTab(tab, { shouldFocus });
@@ -498,13 +662,23 @@ async function saveTab(tab, { forceDialog = false } = {}) {
     return false;
   }
 
+  if (tab.lineEndingMixed && !(await chooseLineEndingForMixed(tab))) {
+    return false;
+  }
+
   try {
-    const modified = await writeFile(path, tab.textForDisk());
+    const modified = await writeFile(path, tab.textForDisk(), tab.encoding);
 
     tab.markSaved(path, modified);
     autosaver.flushNow(tab);
     rememberRecent(path);
   } catch (err) {
+    const character = unmappableCharacter(err);
+
+    if (character !== null) {
+      return saveAfterUnmappable(tab, character, { forceDialog });
+    }
+
     showToast(`Could not save ${tab.name}: ${err}`);
 
     return false;
@@ -521,7 +695,7 @@ async function saveTab(tab, { forceDialog = false } = {}) {
   return true;
 }
 
-async function reloadTab(tab, { force = false } = {}) {
+async function reloadTab(tab, { force = false, encoding = '' } = {}) {
   if (tab.path === '') {
     return;
   }
@@ -545,9 +719,11 @@ async function reloadTab(tab, { force = false } = {}) {
   }
 
   try {
-    const file = await readFile(tab.path);
+    const file = encoding
+      ? await readFileAs(tab.path, encoding)
+      : await readFile(tab.path);
 
-    tab.loadFromDisk(file.content, file.modified);
+    tab.loadFromDisk(file.content, file.modified, file.encoding);
     autosaver.flushNow(tab);
   } catch (err) {
     showToast(`Could not reload ${tab.name}: ${err}`);
@@ -1296,6 +1472,35 @@ function paletteCommands() {
       shortcut: '',
       action: () => setSetting('paneWidth', id),
     })),
+    ...ENCODINGS.map(({ id, label }) => ({
+      label: `Save with encoding: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab) {
+          activeTab.setEncoding(id);
+          documentFormatChanged(activeTab);
+        }
+      },
+    })),
+    ...ENCODINGS.map(({ id, label }) => ({
+      label: `Reopen with encoding: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab && activeTab.path !== '') {
+          reloadTab(activeTab, { encoding: id });
+        }
+      },
+    })),
+    ...LINE_ENDINGS.map(({ value, label }) => ({
+      label: `Line ending: ${label}`,
+      shortcut: '',
+      action: () => {
+        if (activeTab) {
+          activeTab.setLineEnding(value);
+          documentFormatChanged(activeTab);
+        }
+      },
+    })),
   ];
 
   return [
@@ -1370,6 +1575,31 @@ function settingsMenuItems() {
         openMenu(elements.settingsButton, settingsMenuItems(), 'right');
       },
     })),
+    { separator: true },
+    {
+      label: 'Line ending for new documents',
+      submenu: LINE_ENDINGS.map(({ label }) => ({
+        label,
+        isChecked: getSetting('defaultLineEnding') === label.toLowerCase(),
+        keepOpen: true,
+        action: () => {
+          setSetting('defaultLineEnding', label.toLowerCase());
+          openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+        },
+      })),
+    },
+    {
+      label: 'Encoding for new documents',
+      submenu: ENCODINGS.map(({ id, label }) => ({
+        label,
+        isChecked: getSetting('defaultEncoding') === id,
+        keepOpen: true,
+        action: () => {
+          setSetting('defaultEncoding', id);
+          openMenu(elements.settingsButton, settingsMenuItems(), 'right');
+        },
+      })),
+    },
     { separator: true },
     ...[
       ['Word wrap', 'wordWrap'],
@@ -1739,6 +1969,8 @@ async function recoverOne(snapshot) {
     });
 
     tab?.editor.replaceAllUndoable(snapshot.text);
+    tab?.setLineEnding(snapshot.lineEnding);
+    tab?.setEncoding(snapshot.encoding);
 
     return tab;
   }
@@ -1747,7 +1979,8 @@ async function recoverOne(snapshot) {
   const tab = createTab({});
 
   tab.editor.setText(snapshot.text);
-  tab.lineEnding = snapshot.lineEnding;
+  tab.setLineEnding(snapshot.lineEnding);
+  tab.setEncoding(snapshot.encoding);
   tab.flavor = snapshot.flavor || tab.flavor;
 
   if (plan !== 'untitled') {

@@ -7,13 +7,16 @@
 // This file only handles the snapshots themselves, so it can be tested on
 // its own. `autosave.js` does the timing and talks to the platform.
 
+import { isLineEnding, LF } from './lineending.js';
+import { toEncoding } from './encodings.js';
+
 const SNAPSHOT_VERSION = 1;
 
 // ---------- Snapshots ----------
 
 /**
  * The text kept for a document. `tab` supplies `path`, `modified`, `flavor`,
- * `lineEnding`, `name` and the editor's text.
+ * `lineEnding`, `encoding`, `name` and the editor's text.
  */
 export function makeSnapshot(tab) {
   return JSON.stringify({
@@ -23,6 +26,7 @@ export function makeSnapshot(tab) {
     modified: tab.modified,
     flavor: tab.flavor,
     lineEnding: tab.lineEnding,
+    encoding: tab.encoding,
     text: tab.editor.value,
   });
 }
@@ -54,7 +58,8 @@ export function parseSnapshot(json) {
     name: data.name,
     modified: Number(data.modified) || 0,
     flavor: typeof data.flavor === 'string' ? data.flavor : '',
-    lineEnding: data.lineEnding === '\r\n' ? '\r\n' : '\n',
+    lineEnding: isLineEnding(data.lineEnding) ? data.lineEnding : LF,
+    encoding: toEncoding(data.encoding),
     text: data.text,
   };
 }

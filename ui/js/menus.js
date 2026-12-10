@@ -117,7 +117,11 @@ function placeSubmenu(element, itemBox) {
   element.style.left = fitsRight
     ? `${itemBox.right + 2}px`
     : `${Math.max(itemBox.left - width - 2, 0)}px`;
-  element.style.top = `${Math.max(itemBox.top - 5, 0)}px`;
+
+  const height = element.getBoundingClientRect().height;
+  const lowest = window.innerHeight - height - 4;
+
+  element.style.top = `${Math.max(Math.min(itemBox.top - 5, lowest), 0)}px`;
 }
 
 function createSubmenuItem(item, close) {
@@ -171,9 +175,10 @@ function createSubmenuItem(item, close) {
  * Opens a menu under `anchor`. `items` is a list of
  * `{ label, shortcut, title, action, isChecked, isDisabled, keepOpen }`,
  * `{ label, submenu: [items] }` or `{ separator: true }`.
- * Call it again to rebuild an open menu.
+ * Call it again to rebuild an open menu. `placement` is 'below' the anchor,
+ * or 'above' it for an anchor at the bottom of the window.
  */
-export function openMenu(anchor, items, align = 'left') {
+export function openMenu(anchor, items, align = 'left', placement = 'below') {
   closeMenus();
 
   const menu = document.createElement('div');
@@ -212,7 +217,12 @@ export function openMenu(anchor, items, align = 'left') {
   document.body.append(menu);
 
   const box = anchor.getBoundingClientRect();
-  menu.style.top = `${box.bottom + 4}px`;
+
+  if (placement === 'above') {
+    menu.style.bottom = `${window.innerHeight - box.top + 4}px`;
+  } else {
+    menu.style.top = `${box.bottom + 4}px`;
+  }
 
   if (align === 'right') {
     menu.style.right = `${window.innerWidth - box.right}px`;

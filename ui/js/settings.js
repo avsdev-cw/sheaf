@@ -19,6 +19,10 @@ const DEFAULTS = {
   // width of the editor pane in split view, as a fraction
   splitRatio: 0.5,
   syncScroll: true,
+  // 'lf', 'crlf' or 'cr': the line ending for new documents
+  defaultLineEnding: 'lf',
+  // an encoding id from encodings.js, for new documents
+  defaultEncoding: 'utf-8',
   // 'a4', 'wide' or 'full': how wide the text column may grow (see below)
   paneWidth: 'a4',
   // the folder shown in the sidebar ('' for none), and the sidebar's state

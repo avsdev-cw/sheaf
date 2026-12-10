@@ -66,6 +66,12 @@ There is no Electron and no bundled browser.
 ### Files
 
 - **Open, Save, Save As, Reload**, with automatic **file change detection**
+- **Line endings** (LF, CRLF or CR) are kept as the file had them. Click the
+  line ending in the status bar to change it; a file that mixes styles is made
+  uniform when it is saved, after asking which to use
+- **Encodings**: UTF-8 (with or without a byte order mark), UTF-16, Windows-1252
+  and ISO-8859-1. The encoding is detected when a file opens, shown in the
+  status bar, and can be reopened or saved differently from there
 - **Recent files** list (the last 10 opened or saved) in the menu
 - **Crash recovery**: unsaved documents are copied to a recovery folder every
   couple of seconds and offered back if the program dies; a normal exit (after
@@ -171,7 +177,12 @@ since that would misplace the caret.
   and Linux; on macOS the webview's print support is less certain.
 - Several windows share one set of settings, and the last window to close
   decides which documents are restored next time.
-- Files must be UTF-8. A leading byte order mark is removed.
+- Only the encodings listed above are supported (not, for example, Shift-JIS
+  or UTF-32). A file that is not valid UTF-8 and has no byte order mark is read
+  as Windows-1252, and Sheaf says so. UTF-16 is always saved with a byte order
+  mark, and a file that looks like binary data is not opened.
+- Characters that the chosen encoding cannot hold are never replaced: saving
+  stops and offers UTF-8 instead.
 - The git margin compares with `HEAD` and needs `git` on the `PATH`.
 - On macOS, opening a file from Finder with "Open with" is not handled yet;
   files given on the command line are.

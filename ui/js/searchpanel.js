@@ -217,7 +217,7 @@ export class SearchPanel {
       try {
         text = (await readFile(path)).content;
       } catch (err) {
-        // Unreadable (for example not UTF-8): nothing to search.
+        // Unreadable (for example a binary file): nothing to search.
         return { path, items: [] };
       }
     }
