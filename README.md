@@ -6,7 +6,8 @@ Sheaf is built from the ground up: the Markdown engine, the editor, the syntax
 highlighter and the diff are all written in plain JavaScript with **no
 third-party runtime dependencies**. The native shell is [Tauri 2](https://tauri.app)
 (Rust + the system webview), used only for file access, dialogs and git.
-There is no Electron and no bundled browser.
+There is no Electron and no bundled browser. The one third-party asset is the
+British English spelling dictionary (see [ui/dict](ui/dict/README.md)).
 
 > Status: early development (v0.1).
 

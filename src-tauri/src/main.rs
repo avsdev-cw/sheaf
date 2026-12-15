@@ -13,6 +13,7 @@
 mod encodings;
 mod files;
 mod recovery;
+mod userwords;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -304,6 +305,35 @@ fn recovery_base(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| format!("no place to keep recovery files: {}", err))
 }
 
+// ---------- Spelling words ----------
+
+fn user_words_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|dir| dir.join("user-dictionary.txt"))
+        .map_err(|err| format!("no place to keep your words: {}", err))
+}
+
+/// Returns the words the user has added to the spelling dictionary.
+#[tauri::command]
+fn spell_user_words(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let path = user_words_path(&app)?;
+
+    userwords::read_words(&path).map_err(|err| err.to_string())
+}
+
+/// Adds a word to the user's spelling dictionary.
+#[tauri::command]
+fn spell_add_word(app: tauri::AppHandle, word: String) -> Result<(), String> {
+    let path = user_words_path(&app)?;
+
+    match userwords::add_word(&path, &word) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(format!("\"{}\" cannot be added", word)),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
 fn recovery_error(err: std::io::Error) -> String {
     format!("recovery: {}", err)
 }
@@ -489,6 +519,8 @@ fn main() {
             recovery_orphans,
             recovery_discard,
             recovery_end,
+            spell_user_words,
+            spell_add_word,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Sheaf");
