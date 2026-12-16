@@ -379,3 +379,11 @@
 .tok-del {
   color: var(--git-deleted);
 }
+
+/* ---------- Spelling ---------- */
+
+::highlight(misspelt) {
+  text-decoration: underline wavy var(--danger);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}

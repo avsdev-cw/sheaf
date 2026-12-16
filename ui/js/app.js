@@ -13,6 +13,7 @@ import {
   unmappableCharacter,
 } from './encodings.js';
 import { closeMenus, openMenu } from './menus.js';
+import { createSpellService } from './spellservice.js';
 import {
   directoryName,
   fileName,
@@ -117,6 +118,7 @@ const elements = {
 
 const preview = new Preview();
 const autosaver = createAutosaver();
+const spell = createSpellService();
 const statusBar = new StatusBar(elements.statusbar, {
   onFlavorChange: (flavor) => {
     if (activeTab) {
@@ -154,6 +156,7 @@ function createTab({ path = '', text = '', modified = 0, encoding }) {
       schedulePreview();
       finder.refresh();
       scheduleOutline();
+      scheduleSpellCheck();
     }
 
     refreshDirtyIndicator(tab);
@@ -265,6 +268,7 @@ function activateTab(tab, { shouldFocus = true } = {}) {
   saveSession();
   finder.refresh({ immediately: true });
   scheduleOutline(0);
+  scheduleSpellCheck(0);
   workspace.setActivePath(tab.path);
 
   if (tab.path !== '') {
@@ -357,6 +361,39 @@ function updateStatus() {
     encoding: activeTab.encoding,
     flavor: activeTab.flavor,
   });
+}
+
+// ---------- Spell check ----------
+
+let spellTimer = 0;
+let hasWarnedAboutSpelling = false;
+
+/** Checks the active document's spelling soon (after typing has paused). */
+function scheduleSpellCheck(delay = 300) {
+  clearTimeout(spellTimer);
+  spellTimer = setTimeout(runSpellCheck, delay);
+}
+
+async function runSpellCheck() {
+  const tab = activeTab;
+
+  if (!tab || !getSetting('spellCheck')) {
+    return;
+  }
+
+  if (!(await spell.ready())) {
+    if (!hasWarnedAboutSpelling) {
+      hasWarnedAboutSpelling = true;
+      showToast('Spell check is unavailable: the dictionary did not load.');
+    }
+
+    return;
+  }
+
+  // The tab or the setting may have changed while the dictionary loaded.
+  if (tab === activeTab && getSetting('spellCheck')) {
+    tab.editor.setMisspellings(spell.check(tab.editor.value));
+  }
 }
 
 // ---------- Line ending and encoding ----------
@@ -781,6 +818,7 @@ async function closeTab(tab) {
   const index = tabs.indexOf(tab);
 
   autosaver.forget(tab);
+  tab.editor.setMisspellings([]);
   tab.editor.element.remove();
   tabs.splice(index, 1);
 
@@ -1072,6 +1110,16 @@ function onSetting(name, value) {
 
     case 'paneWidth':
       applyPaneWidth();
+      break;
+
+    case 'spellCheck':
+      if (!value) {
+        for (const tab of tabs) {
+          tab.editor.setMisspellings([]);
+        }
+      }
+
+      scheduleSpellCheck(0);
       break;
 
     case 'splitRatio':
@@ -1457,6 +1505,7 @@ function paletteCommands() {
     ['Line numbers', 'lineNumbers'],
     ['Version control margin', 'gitMargin'],
     ['Synchronised scrolling', 'syncScroll'],
+    ['Spell check', 'spellCheck'],
   ].map(([label, name]) => ({
     label: `Toggle: ${label}`,
     shortcut: '',
@@ -1606,6 +1655,7 @@ function settingsMenuItems() {
       ['Line numbers', 'lineNumbers'],
       ['Version control margin', 'gitMargin'],
       ['Synchronised scrolling', 'syncScroll'],
+      ['Spell check', 'spellCheck'],
     ].map(([label, name]) => ({
       label,
       isChecked: getSetting(name),
