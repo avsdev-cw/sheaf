@@ -26,6 +26,10 @@ British English spelling dictionary (see [ui/dict](ui/dict/README.md)).
   current-line highlight, list and quote continuation, indent/outdent, and
   typing `*`, `` ` ``, `(` and similar over a selection wraps it
 - **Status bar** with the line, column and character position
+- **Spell check** in British English: misspelt words are underlined, and
+  right-clicking one offers corrections, "Add to the dictionary" (kept for
+  later sessions) and "Ignore". Code, links, front matter and the like are not
+  checked. F7 and Shift+F7 jump between misspelt words
 - **Undo and redo**, and **clipboard** support (native cut, copy and paste in
   the editor and the preview)
 
@@ -146,6 +150,7 @@ Code style is described in [CODE_CONVENTIONS.md](CODE_CONVENTIONS.md).
 | Ctrl/Cmd+Shift+P | Command palette |
 | Ctrl/Cmd+G | Go to line |
 | Ctrl/Cmd+Shift+L | Show the outline |
+| F7, Shift+F7 | Next / previous misspelt word |
 | Ctrl/Cmd+Q | Quit |
 | Ctrl/Cmd+Shift+O | Open a folder |
 | Ctrl/Cmd+Shift+E | Show or hide the folder pane |
@@ -182,6 +187,11 @@ since that would misplace the caret.
   or UTF-32). A file that is not valid UTF-8 and has no byte order mark is read
   as Windows-1252, and Sheaf says so. UTF-16 is always saved with a byte order
   mark, and a file that looks like binary data is not opened.
+- Spell check covers British English only. The dictionary files are read in
+  the common Hunspell format, but only its simpler features (single-letter
+  flags, prefix and suffix rules) are understood. The underlines need a
+  webview with the CSS Custom Highlight API (current versions of all three
+  platforms have it); without it, spell check shows nothing.
 - Characters that the chosen encoding cannot hold are never replaced: saving
   stops and offers UTF-8 instead.
 - The git margin compares with `HEAD` and needs `git` on the `PATH`.

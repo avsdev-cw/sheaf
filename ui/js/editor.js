@@ -960,6 +960,74 @@ export class Editor extends EventTarget {
     this.#syncSpellSuppression();
   }
 
+  /** The misspelt word that contains `offset`, as `{ start, end }`, or null. */
+  misspellingAt(offset) {
+    const found = this.#spellEntries.find((entry) => {
+      return entry.start <= offset && offset <= entry.end;
+    });
+
+    return found ? { start: found.start, end: found.end } : null;
+  }
+
+  /**
+   * Selects the next (`direction` 1) or previous (-1) misspelt word after the
+   * caret, wrapping round at the ends. Returns false if there are none.
+   */
+  goToMisspelling(direction) {
+    const entries = this.#spellEntries;
+
+    if (entries.length === 0) {
+      return false;
+    }
+
+    const { selectionStart, selectionEnd } = this.#input;
+    const ordered = direction > 0 ? entries : [...entries].reverse();
+    const isAhead = (entry) => {
+      return direction > 0
+        ? entry.start >= selectionEnd && entry.start !== selectionStart
+        : entry.start < selectionStart;
+    };
+
+    const target = ordered.find(isAhead) || ordered[0];
+
+    this.focus();
+    this.select(target.start, target.end);
+
+    return true;
+  }
+
+  /**
+   * The text offset under a point on the screen, or -1 if there is none.
+   * (The textarea is on top of the rows, so it is moved out of the way for
+   * a moment to ask the page what is underneath.)
+   */
+  offsetAtPoint(x, y) {
+    const previous = this.#input.style.pointerEvents;
+
+    this.#input.style.pointerEvents = 'none';
+    const range = document.caretRangeFromPoint?.(x, y) ?? null;
+    this.#input.style.pointerEvents = previous;
+
+    const row = range?.startContainer.parentElement?.closest('.row');
+    const index = row ? this.#rows.indexOf(row) : -1;
+
+    if (index === -1) {
+      return -1;
+    }
+
+    // Count the text before the point within the row.
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let column = 0;
+    let node = walker.nextNode();
+
+    while (node && node !== range.startContainer) {
+      column += node.length;
+      node = walker.nextNode();
+    }
+
+    return this.#lineStarts[index] + column + range.startOffset;
+  }
+
   #clearSpellRanges() {
     const highlight = getSpellHighlight();
 

@@ -124,11 +124,14 @@ function previewItems(previewElement) {
  * - `getEditor()`: the active editor, or null.
  * - `previewElement`: the preview pane's element.
  * - `onPasteDenied()`: called if the webview refuses to read the clipboard.
+ * - `getSpellItems(editor, offset)`: extra items for the editor's menu (the
+ *   spelling suggestions for the word at `offset`), or an empty list.
  */
 export function installContextMenus({
   getEditor,
   previewElement,
   onPasteDenied,
+  getSpellItems = () => [],
 }) {
   document.addEventListener('contextmenu', (event) => {
     // A part of the page that made its own menu (the folder pane).
@@ -143,7 +146,10 @@ export function installContextMenus({
     let items = null;
 
     if (target.closest?.('.editor-input') && editor) {
-      items = editorItems(editor, onPasteDenied);
+      const offset = editor.offsetAtPoint(event.clientX, event.clientY);
+      const spelling = offset >= 0 ? getSpellItems(editor, offset) : [];
+
+      items = [...spelling, ...editorItems(editor, onPasteDenied)];
     } else if (isTextField(target)) {
       items = fieldItems(target, onPasteDenied);
     } else if (previewElement.contains(target)) {

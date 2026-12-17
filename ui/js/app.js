@@ -396,6 +396,66 @@ async function runSpellCheck() {
   }
 }
 
+/** The spelling entries for the editor's right-click menu at `offset`. */
+function spellMenuItems(editor, offset) {
+  const hit = getSetting('spellCheck') ? editor.misspellingAt(offset) : null;
+
+  if (!hit) {
+    return [];
+  }
+
+  const word = editor.value.slice(hit.start, hit.end);
+  const suggestions = spell.suggest(word);
+
+  const choices = suggestions.map((suggestion) => ({
+    label: suggestion,
+    action: () => {
+      editor.replaceText(hit.start, hit.end, suggestion);
+      editor.focus();
+    },
+  }));
+
+  return [
+    ...(choices.length > 0
+      ? choices
+      : [{ label: 'No suggestions', isDisabled: true, action: () => {} }]),
+    { separator: true },
+    {
+      label: `Add "${word}" to the dictionary`,
+      action: async () => {
+        await spell.addWord(word);
+        scheduleSpellCheck(0);
+      },
+    },
+    {
+      label: 'Ignore',
+      title: 'Accept this word until Sheaf is closed',
+      action: () => {
+        spell.ignoreWord(word);
+        scheduleSpellCheck(0);
+      },
+    },
+    { separator: true },
+  ];
+}
+
+/** Moves to the next or previous misspelt word (direction 1 or -1). */
+function goToMisspelling(direction) {
+  if (!activeTab) {
+    return;
+  }
+
+  if (!getSetting('spellCheck')) {
+    showToast('Spell check is off. Turn it on in the preferences menu.');
+
+    return;
+  }
+
+  if (!activeTab.editor.goToMisspelling(direction)) {
+    showToast('No misspelt words');
+  }
+}
+
 // ---------- Line ending and encoding ----------
 
 /** Updates everything that shows a document's line ending or encoding. */
@@ -1521,6 +1581,16 @@ function paletteCommands() {
       shortcut: '',
       action: () => setSetting('paneWidth', id),
     })),
+    {
+      label: 'Next misspelt word',
+      shortcut: 'F7',
+      action: () => goToMisspelling(1),
+    },
+    {
+      label: 'Previous misspelt word',
+      shortcut: 'Shift+F7',
+      action: () => goToMisspelling(-1),
+    },
     ...ENCODINGS.map(({ id, label }) => ({
       label: `Save with encoding: ${label}`,
       shortcut: '',
@@ -1847,6 +1917,13 @@ function handleUndoShortcut(event) {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'F7') {
+    event.preventDefault();
+    goToMisspelling(event.shiftKey ? -1 : 1);
+
+    return;
+  }
+
   if (event.key === 'F5') {
     event.preventDefault();
     reloadTab(activeTab);
@@ -2140,6 +2217,7 @@ async function start() {
     onPasteDenied: () => {
       showToast(`Pasting from the menu is not allowed here: press ${MOD_LABEL}V`);
     },
+    getSpellItems: spellMenuItems,
   });
 
   await onCloseRequested(canCloseWindow);
