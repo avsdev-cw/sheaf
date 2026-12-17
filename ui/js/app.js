@@ -254,6 +254,9 @@ function refreshDirtyIndicator(tab) {
 
 function activateTab(tab, { shouldFocus = true } = {}) {
   if (activeTab) {
+    // Underlines in a tab nobody can see only cost drawing time. They go
+    // before the editor is hidden: removing them from hidden text is slow.
+    activeTab.editor.setMisspellings([]);
     activeTab.editor.element.hidden = true;
   }
 
@@ -381,6 +384,13 @@ async function runSpellCheck() {
     return;
   }
 
+  if (getSetting('viewMode') === 'preview') {
+    // The editor is hidden: nothing to underline.
+    tab.editor.setMisspellings([]);
+
+    return;
+  }
+
   if (!(await spell.ready())) {
     if (!hasWarnedAboutSpelling) {
       hasWarnedAboutSpelling = true;
@@ -391,7 +401,9 @@ async function runSpellCheck() {
   }
 
   // The tab or the setting may have changed while the dictionary loaded.
-  if (tab === activeTab && getSetting('spellCheck')) {
+  const isShowing = getSetting('viewMode') !== 'preview';
+
+  if (tab === activeTab && getSetting('spellCheck') && isShowing) {
     tab.editor.setMisspellings(spell.check(tab.editor.value));
   }
 }
@@ -1093,6 +1105,8 @@ function applyViewMode() {
   if (mode !== 'editor') {
     renderPreview();
   }
+
+  scheduleSpellCheck(0);
 }
 
 function cycleViewMode() {
