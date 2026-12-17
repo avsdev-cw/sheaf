@@ -214,6 +214,35 @@ export async function gitHeadContent(path) {
   return tauri.core.invoke('git_head_content', { path });
 }
 
+// ---------- Spelling words ----------
+
+const USER_WORDS_KEY = 'sheaf.userWords';
+
+/** The words the user has added to the spelling dictionary. */
+export async function spellUserWords() {
+  if (!isNative) {
+    return JSON.parse(localStorage.getItem(USER_WORDS_KEY) || '[]');
+  }
+
+  return tauri.core.invoke('spell_user_words');
+}
+
+/** Adds a word to the user's spelling dictionary, for good. */
+export async function spellAddWord(word) {
+  if (!isNative) {
+    const words = await spellUserWords();
+
+    if (!words.some((known) => known.toLowerCase() === word.toLowerCase())) {
+      words.push(word);
+      localStorage.setItem(USER_WORDS_KEY, JSON.stringify(words));
+    }
+
+    return;
+  }
+
+  await tauri.core.invoke('spell_add_word', { word });
+}
+
 // ---------- Dialogs and system ----------
 
 /** Shows the Open dialog and returns the chosen paths (possibly none). */

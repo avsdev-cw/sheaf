@@ -13,6 +13,7 @@ import {
   unmappableCharacter,
 } from './encodings.js';
 import { closeMenus, openMenu } from './menus.js';
+import { createSpellService } from './spellservice.js';
 import {
   directoryName,
   fileName,
@@ -117,6 +118,7 @@ const elements = {
 
 const preview = new Preview();
 const autosaver = createAutosaver();
+const spell = createSpellService();
 const statusBar = new StatusBar(elements.statusbar, {
   onFlavorChange: (flavor) => {
     if (activeTab) {
@@ -154,6 +156,7 @@ function createTab({ path = '', text = '', modified = 0, encoding }) {
       schedulePreview();
       finder.refresh();
       scheduleOutline();
+      scheduleSpellCheck();
     }
 
     refreshDirtyIndicator(tab);
@@ -265,6 +268,7 @@ function activateTab(tab, { shouldFocus = true } = {}) {
   saveSession();
   finder.refresh({ immediately: true });
   scheduleOutline(0);
+  scheduleSpellCheck(0);
   workspace.setActivePath(tab.path);
 
   if (tab.path !== '') {
@@ -357,6 +361,99 @@ function updateStatus() {
     encoding: activeTab.encoding,
     flavor: activeTab.flavor,
   });
+}
+
+// ---------- Spell check ----------
+
+let spellTimer = 0;
+let hasWarnedAboutSpelling = false;
+
+/** Checks the active document's spelling soon (after typing has paused). */
+function scheduleSpellCheck(delay = 300) {
+  clearTimeout(spellTimer);
+  spellTimer = setTimeout(runSpellCheck, delay);
+}
+
+async function runSpellCheck() {
+  const tab = activeTab;
+
+  if (!tab || !getSetting('spellCheck')) {
+    return;
+  }
+
+  if (!(await spell.ready())) {
+    if (!hasWarnedAboutSpelling) {
+      hasWarnedAboutSpelling = true;
+      showToast('Spell check is unavailable: the dictionary did not load.');
+    }
+
+    return;
+  }
+
+  // The tab or the setting may have changed while the dictionary loaded.
+  if (tab === activeTab && getSetting('spellCheck')) {
+    tab.editor.setMisspellings(spell.check(tab.editor.value));
+  }
+}
+
+/** The spelling entries for the editor's right-click menu at `offset`. */
+function spellMenuItems(editor, offset) {
+  const hit = getSetting('spellCheck') ? editor.misspellingAt(offset) : null;
+
+  if (!hit) {
+    return [];
+  }
+
+  const word = editor.value.slice(hit.start, hit.end);
+  const suggestions = spell.suggest(word);
+
+  const choices = suggestions.map((suggestion) => ({
+    label: suggestion,
+    action: () => {
+      editor.replaceText(hit.start, hit.end, suggestion);
+      editor.focus();
+    },
+  }));
+
+  return [
+    ...(choices.length > 0
+      ? choices
+      : [{ label: 'No suggestions', isDisabled: true, action: () => {} }]),
+    { separator: true },
+    {
+      label: `Add "${word}" to the dictionary`,
+      action: async () => {
+        await spell.addWord(word);
+        scheduleSpellCheck(0);
+      },
+    },
+    {
+      label: 'Ignore',
+      title: 'Accept this word until Sheaf is closed',
+      action: () => {
+        spell.ignoreWord(word);
+        scheduleSpellCheck(0);
+      },
+    },
+    { separator: true },
+  ];
+}
+
+/** Moves to the next or previous misspelt word (direction 1 or -1). */
+function goToMisspelling(direction) {
+  if (!activeTab) {
+    return;
+  }
+
+  if (!getSetting('spellCheck')) {
+    showToast('Spell check is off. Turn it on in the preferences menu.');
+
+    return;
+  }
+
+  if (!activeTab.editor.goToMisspelling(direction)) {
+    showToast('No misspelt words');
+  }
 }
 
 // ---------- Line ending and encoding ----------
@@ -781,6 +878,7 @@ async function closeTab(tab) {
   const index = tabs.indexOf(tab);
 
   autosaver.forget(tab);
+  tab.editor.setMisspellings([]);
   tab.editor.element.remove();
   tabs.splice(index, 1);
 
@@ -1072,6 +1170,16 @@ function onSetting(name, value) {
 
     case 'paneWidth':
       applyPaneWidth();
+      break;
+
+    case 'spellCheck':
+      if (!value) {
+        for (const tab of tabs) {
+          tab.editor.setMisspellings([]);
+        }
+      }
+
+      scheduleSpellCheck(0);
       break;
 
     case 'splitRatio':
@@ -1457,6 +1565,7 @@ function paletteCommands() {
     ['Line numbers', 'lineNumbers'],
     ['Version control margin', 'gitMargin'],
     ['Synchronised scrolling', 'syncScroll'],
+    ['Spell check', 'spellCheck'],
   ].map(([label, name]) => ({
     label: `Toggle: ${label}`,
     shortcut: '',
@@ -1472,6 +1581,16 @@ function paletteCommands() {
       shortcut: '',
       action: () => setSetting('paneWidth', id),
     })),
+    {
+      label: 'Next misspelt word',
+      shortcut: 'F7',
+      action: () => goToMisspelling(1),
+    },
+    {
+      label: 'Previous misspelt word',
+      shortcut: 'Shift+F7',
+      action: () => goToMisspelling(-1),
+    },
     ...ENCODINGS.map(({ id, label }) => ({
       label: `Save with encoding: ${label}`,
       shortcut: '',
@@ -1606,6 +1725,7 @@ function settingsMenuItems() {
       ['Line numbers', 'lineNumbers'],
       ['Version control margin', 'gitMargin'],
       ['Synchronised scrolling', 'syncScroll'],
+      ['Spell check', 'spellCheck'],
     ].map(([label, name]) => ({
       label,
       isChecked: getSetting(name),
@@ -1797,6 +1917,13 @@ function handleUndoShortcut(event) {
 }
 
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'F7') {
+    event.preventDefault();
+    goToMisspelling(event.shiftKey ? -1 : 1);
+
+    return;
+  }
+
   if (event.key === 'F5') {
     event.preventDefault();
     reloadTab(activeTab);
@@ -2090,6 +2217,7 @@ async function start() {
     onPasteDenied: () => {
       showToast(`Pasting from the menu is not allowed here: press ${MOD_LABEL}V`);
     },
+    getSpellItems: spellMenuItems,
   });
 
   await onCloseRequested(canCloseWindow);

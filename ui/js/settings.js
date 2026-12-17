@@ -19,6 +19,8 @@ const DEFAULTS = {
   // width of the editor pane in split view, as a fraction
   splitRatio: 0.5,
   syncScroll: true,
+  // underline misspelt words (British English)
+  spellCheck: true,
   // 'lf', 'crlf' or 'cr': the line ending for new documents
   defaultLineEnding: 'lf',
   // an encoding id from encodings.js, for new documents

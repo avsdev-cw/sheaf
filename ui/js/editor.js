@@ -44,6 +44,32 @@ function nextMarker(marker) {
   return number ? `${Number(number[1]) + 1}${number[2]}` : marker;
 }
 
+// ---------- Spelling underlines ----------
+
+// Misspelt words are underlined with the CSS Custom Highlight API: ranges are
+// registered by name and styled with ::highlight(misspelt), so the rows'
+// own markup is left alone. One highlight is shared by every editor.
+const SPELL_HIGHLIGHT_NAME = 'misspelt';
+const MAX_SPELL_MARKS = 2000;
+
+let spellHighlight = null;
+
+/** The shared highlight, or null if the webview cannot do this. */
+function getSpellHighlight() {
+  if (spellHighlight) {
+    return spellHighlight;
+  }
+
+  if (typeof Highlight === 'undefined' || !CSS.highlights) {
+    return null;
+  }
+
+  spellHighlight = new Highlight();
+  CSS.highlights.set(SPELL_HIGHLIGHT_NAME, spellHighlight);
+
+  return spellHighlight;
+}
+
 // ---------- Editor ----------
 
 export class Editor extends EventTarget {
@@ -63,6 +89,9 @@ export class Editor extends EventTarget {
   #gitDeletions = new Set();
   #rowSources = new WeakMap();
   #markedRows = new Set();
+  // The misspelt words: `{ start, end, range }`, and the one being typed in.
+  #spellEntries = [];
+  #spellSuppressed = null;
   #options = {
     wordWrap: true,
     lineNumbers: true,
@@ -375,6 +404,7 @@ export class Editor extends EventTarget {
 
   #emitCursor() {
     this.#updateCurrentRow();
+    this.#syncSpellSuppression();
     this.#emit('cursor');
   }
 
@@ -818,8 +848,8 @@ export class Editor extends EventTarget {
     this.#markedRows.clear();
   }
 
-  /** Wraps `[from, to)` (offsets within one row's text) in a <mark>. */
-  #markWithinRow(row, from, to, isCurrent) {
+  /** A range over `[from, to)` (offsets within a row's text), or null. */
+  #rangeWithinRow(row, from, to) {
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
     let position = 0;
@@ -843,7 +873,14 @@ export class Editor extends EventTarget {
       node = walker.nextNode();
     }
 
-    if (!hasStart || range.collapsed) {
+    return hasStart && !range.collapsed ? range : null;
+  }
+
+  /** Wraps `[from, to)` (offsets within one row's text) in a <mark>. */
+  #markWithinRow(row, from, to, isCurrent) {
+    const range = this.#rangeWithinRow(row, from, to);
+
+    if (!range) {
       return;
     }
 
@@ -887,6 +924,152 @@ export class Editor extends EventTarget {
     }
 
     return next - 1 - start;
+  }
+
+  // ---------- Misspelt words ----------
+
+  /**
+   * Underlines misspelt words. `list` holds `{ start, end }` offsets into the
+   * text. The word the caret is in is left alone, since it is probably still
+   * being typed. Pass an empty list to remove the underlines.
+   */
+  setMisspellings(list) {
+    const highlight = getSpellHighlight();
+
+    this.#clearSpellRanges();
+
+    if (!highlight) {
+      return;
+    }
+
+    for (const { start, end } of list.slice(0, MAX_SPELL_MARKS)) {
+      const line = this.#lineIndexAt(start);
+      const row = this.#rows[line];
+      const lineStart = this.#lineStarts[line];
+      const range = row
+        ? this.#rangeWithinRow(row, start - lineStart, end - lineStart)
+        : null;
+
+      this.#spellEntries.push({ start, end, range });
+
+      if (range) {
+        highlight.add(range);
+      }
+    }
+
+    this.#syncSpellSuppression();
+  }
+
+  /** The misspelt word that contains `offset`, as `{ start, end }`, or null. */
+  misspellingAt(offset) {
+    const found = this.#spellEntries.find((entry) => {
+      return entry.start <= offset && offset <= entry.end;
+    });
+
+    return found ? { start: found.start, end: found.end } : null;
+  }
+
+  /**
+   * Selects the next (`direction` 1) or previous (-1) misspelt word after the
+   * caret, wrapping round at the ends. Returns false if there are none.
+   */
+  goToMisspelling(direction) {
+    const entries = this.#spellEntries;
+
+    if (entries.length === 0) {
+      return false;
+    }
+
+    const { selectionStart, selectionEnd } = this.#input;
+    const ordered = direction > 0 ? entries : [...entries].reverse();
+    const isAhead = (entry) => {
+      return direction > 0
+        ? entry.start >= selectionEnd && entry.start !== selectionStart
+        : entry.start < selectionStart;
+    };
+
+    const target = ordered.find(isAhead) || ordered[0];
+
+    this.focus();
+    this.select(target.start, target.end);
+
+    return true;
+  }
+
+  /**
+   * The text offset under a point on the screen, or -1 if there is none.
+   * (The textarea is on top of the rows, so it is moved out of the way for
+   * a moment to ask the page what is underneath.)
+   */
+  offsetAtPoint(x, y) {
+    const previous = this.#input.style.pointerEvents;
+
+    this.#input.style.pointerEvents = 'none';
+    const range = document.caretRangeFromPoint?.(x, y) ?? null;
+    this.#input.style.pointerEvents = previous;
+
+    const row = range?.startContainer.parentElement?.closest('.row');
+    const index = row ? this.#rows.indexOf(row) : -1;
+
+    if (index === -1) {
+      return -1;
+    }
+
+    // Count the text before the point within the row.
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let column = 0;
+    let node = walker.nextNode();
+
+    while (node && node !== range.startContainer) {
+      column += node.length;
+      node = walker.nextNode();
+    }
+
+    return this.#lineStarts[index] + column + range.startOffset;
+  }
+
+  #clearSpellRanges() {
+    const highlight = getSpellHighlight();
+
+    for (const entry of this.#spellEntries) {
+      if (entry.range && highlight) {
+        highlight.delete(entry.range);
+      }
+    }
+
+    this.#spellEntries = [];
+    this.#spellSuppressed = null;
+  }
+
+  /** Hides the underline of the word the caret is in, shows it elsewhere. */
+  #syncSpellSuppression() {
+    const highlight = getSpellHighlight();
+
+    if (!highlight || this.#spellEntries.length === 0) {
+      return;
+    }
+
+    const { selectionStart, selectionEnd } = this.#input;
+    const caret = selectionStart === selectionEnd ? selectionEnd : -1;
+    const inside = this.#spellEntries.find((entry) => {
+      return entry.start <= caret && caret <= entry.end;
+    });
+
+    const entry = inside || null;
+
+    if (entry === this.#spellSuppressed) {
+      return;
+    }
+
+    if (this.#spellSuppressed?.range) {
+      highlight.add(this.#spellSuppressed.range);
+    }
+
+    if (entry?.range) {
+      highlight.delete(entry.range);
+    }
+
+    this.#spellSuppressed = entry;
   }
 
   // ---------- Keeping the caret visible ----------
