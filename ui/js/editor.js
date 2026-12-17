@@ -1028,13 +1028,16 @@ export class Editor extends EventTarget {
     return this.#lineStarts[index] + column + range.startOffset;
   }
 
+  /**
+   * Removes this editor's underlines. The highlight is emptied in one go:
+   * only the editor being shown ever holds underlines, and removing ranges
+   * one at a time leaves WebKit very slow to draw the next document.
+   */
   #clearSpellRanges() {
     const highlight = getSpellHighlight();
 
-    for (const entry of this.#spellEntries) {
-      if (entry.range && highlight) {
-        highlight.delete(entry.range);
-      }
+    if (highlight && this.#spellEntries.length > 0) {
+      highlight.clear();
     }
 
     this.#spellEntries = [];

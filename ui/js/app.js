@@ -67,6 +67,7 @@ import { isAtOrInside, renamedPath } from './filetree.js';
 import { addRecent, removeRecent } from './recent.js';
 import { iconSVG } from './icons.js';
 import { createWorkspace } from './workspace.js';
+import { delayAfter } from './pacing.js';
 import { WELCOME_TEXT } from './welcome.js';
 
 // ---------- Constants ----------
@@ -94,6 +95,7 @@ const finder = createFinder({
 });
 let scrollDriver = 'editor';
 let previewTimer = null;
+let lastPreviewCostMs = 0;
 let isCheckingFiles = false;
 
 // ---------- Elements ----------
@@ -254,6 +256,9 @@ function refreshDirtyIndicator(tab) {
 
 function activateTab(tab, { shouldFocus = true } = {}) {
   if (activeTab) {
+    // Underlines in a tab nobody can see only cost drawing time. They go
+    // before the editor is hidden: removing them from hidden text is slow.
+    activeTab.editor.setMisspellings([]);
     activeTab.editor.element.hidden = true;
   }
 
@@ -300,8 +305,10 @@ function saveSession() {
 // ---------- Preview and status ----------
 
 function schedulePreview() {
+  const delay = delayAfter(lastPreviewCostMs, { minimum: PREVIEW_DELAY_MS });
+
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(renderPreview, PREVIEW_DELAY_MS);
+  previewTimer = setTimeout(renderPreview, delay);
 }
 
 function renderPreview() {
@@ -313,8 +320,11 @@ function renderPreview() {
 
   const directory = activeTab.path === '' ? '' : directoryName(activeTab.path);
 
+  const started = performance.now();
+
   preview.render(activeTab.editor.value, activeTab.flavor, directory);
   syncPreviewToEditor();
+  lastPreviewCostMs = performance.now() - started;
 }
 
 // ---------- Outline ----------
@@ -366,18 +376,28 @@ function updateStatus() {
 // ---------- Spell check ----------
 
 let spellTimer = 0;
+let lastSpellCostMs = 0;
 let hasWarnedAboutSpelling = false;
 
 /** Checks the active document's spelling soon (after typing has paused). */
-function scheduleSpellCheck(delay = 300) {
+function scheduleSpellCheck(delay = null) {
+  const wait = delay ?? delayAfter(lastSpellCostMs, { minimum: 300 });
+
   clearTimeout(spellTimer);
-  spellTimer = setTimeout(runSpellCheck, delay);
+  spellTimer = setTimeout(runSpellCheck, wait);
 }
 
 async function runSpellCheck() {
   const tab = activeTab;
 
   if (!tab || !getSetting('spellCheck')) {
+    return;
+  }
+
+  if (getSetting('viewMode') === 'preview') {
+    // The editor is hidden: nothing to underline.
+    tab.editor.setMisspellings([]);
+
     return;
   }
 
@@ -391,8 +411,13 @@ async function runSpellCheck() {
   }
 
   // The tab or the setting may have changed while the dictionary loaded.
-  if (tab === activeTab && getSetting('spellCheck')) {
+  const isShowing = getSetting('viewMode') !== 'preview';
+
+  if (tab === activeTab && getSetting('spellCheck') && isShowing) {
+    const started = performance.now();
+
     tab.editor.setMisspellings(spell.check(tab.editor.value));
+    lastSpellCostMs = performance.now() - started;
   }
 }
 
@@ -1093,6 +1118,8 @@ function applyViewMode() {
   if (mode !== 'editor') {
     renderPreview();
   }
+
+  scheduleSpellCheck(0);
 }
 
 function cycleViewMode() {
