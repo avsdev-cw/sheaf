@@ -51,10 +51,13 @@ British English spelling dictionary (see [ui/dict](ui/dict/README.md)).
 
 ### Layout and navigation
 
-- **Multiple document tabs**, with unsaved-change indicators
+- **Multiple document tabs**, with unsaved-change indicators. A single click
+  on a file in the folder pane (or a search result) opens it in a temporary
+  tab, shown in italics, which the next click replaces; double-click the file
+  or the tab, or edit it, to keep it open
 - **Three view modes**: side by side, editor only, preview only
 - **Folder pane** (Open Folder, or give a folder on the command line): a file
-  tree where files open with a click, and can be created, renamed, moved by
+  tree where files open with a click (see tabs above), and can be created, renamed, moved by
   dragging, deleted to the trash, and shown in the file manager. Open
   documents follow renames and moves.
 - **Outline** of the document's headings, as a second view in the sidebar,
