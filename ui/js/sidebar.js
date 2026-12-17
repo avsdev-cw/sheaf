@@ -723,8 +723,16 @@ export class Sidebar {
     if (row.entry.isDir) {
       this.#toggleFolder(row.path);
     } else {
-      // The focus stays in the tree, so that the keyboard keeps working there.
-      this.#handlers.onOpenFile(row.path, { shouldFocus: false });
+      // A single click only looks at the file, in a temporary tab, and the
+      // focus stays in the tree so that the keyboard keeps working there. A
+      // double click opens it properly. (The click count is used rather than
+      // a `dblclick` event, as the tree is redrawn between the two clicks.)
+      const isDoubleClick = event.detail >= 2;
+
+      this.#handlers.onOpenFile(row.path, {
+        shouldFocus: isDoubleClick,
+        isPreview: !isDoubleClick,
+      });
     }
   }
 

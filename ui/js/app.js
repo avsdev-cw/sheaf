@@ -195,13 +195,20 @@ function renderTabBar() {
   elements.tabs.replaceChildren();
 
   for (const tab of tabs) {
+    // Changing a temporary tab's document makes it a normal tab.
+    if (tab.isPreview && tab.isDirty) {
+      tab.isPreview = false;
+    }
+
     const item = document.createElement('div');
     item.className = 'tab';
+    item.dataset.tabId = String(tab.id);
     item.setAttribute('role', 'tab');
     item.setAttribute('aria-selected', String(tab === activeTab));
     item.title = tab.path || tab.name;
     item.classList.toggle('is-active', tab === activeTab);
     item.classList.toggle('is-dirty', tab.isDirty);
+    item.classList.toggle('is-preview', tab.isPreview);
 
     const label = document.createElement('span');
     label.className = 'tab-label';
@@ -220,7 +227,9 @@ function renderTabBar() {
     item.append(dirty, label, close);
 
     item.addEventListener('click', () => {
-      activateTab(tab);
+      if (tab !== activeTab) {
+        activateTab(tab);
+      }
     });
 
     item.addEventListener('auxclick', (event) => {
@@ -296,10 +305,12 @@ function updateWindowTitle() {
 }
 
 function saveSession() {
-  const openPaths = tabs.map((tab) => tab.path).filter((path) => path !== '');
+  // A temporary tab was only being looked at: it is not brought back.
+  const kept = tabs.filter((tab) => tab.path !== '' && !tab.isPreview);
+  const isActiveKept = activeTab && kept.includes(activeTab);
 
-  setSetting('openFiles', openPaths);
-  setSetting('activeFile', activeTab ? activeTab.path : '');
+  setSetting('openFiles', kept.map((tab) => tab.path));
+  setSetting('activeFile', isActiveKept ? activeTab.path : '');
 }
 
 // ---------- Preview and status ----------
@@ -660,12 +671,46 @@ function forgetRecent(path) {
   setSetting('recentFiles', removeRecent(getSetting('recentFiles'), path));
 }
 
-async function openPath(
+const openingPaths = new Map();
+
+/**
+ * Opens a file, or switches to its tab. With `isPreview` the file goes in the
+ * temporary tab (replacing the last one); without it, the tab stays open.
+ *
+ * Opens of the same file run one after another: the two clicks of a double
+ * click must find the tab the first one made, not make a second tab.
+ */
+async function openPath(path, options = {}) {
+  const earlier = openingPaths.get(path);
+
+  if (earlier) {
+    await earlier;
+  }
+
+  const running = openPathNow(path, options);
+
+  openingPaths.set(path, running);
+
+  try {
+    return await running;
+  } finally {
+    if (openingPaths.get(path) === running) {
+      openingPaths.delete(path);
+    }
+  }
+}
+
+async function openPathNow(
   path,
-  { shouldRecord = true, shouldFocus = true } = {},
+  { shouldRecord = true, shouldFocus = true, isPreview = false },
 ) {
   const existing = tabs.find((tab) => tab.path === path);
   if (existing) {
+    // Opening a temporary tab properly keeps it.
+    if (!isPreview) {
+      existing.isPreview = false;
+    }
+
     activateTab(existing, { shouldFocus });
 
     if (shouldRecord) {
@@ -704,10 +749,46 @@ async function openPath(
   }
 
   removeUntouchedUntitled(tab);
+  tab.isPreview = isPreview;
   activateTab(tab, { shouldFocus });
   refreshGitBase(tab);
 
+  if (isPreview) {
+    replacePreviewTab(tab);
+  }
+
   return tab;
+}
+
+/**
+ * Closes the earlier temporary tab, if there is one, and puts `tab` in its
+ * place. A temporary tab that has been edited is a normal tab by then.
+ */
+function replacePreviewTab(tab) {
+  const previous = tabs.find((other) => other.isPreview && other !== tab);
+
+  if (!previous) {
+    return;
+  }
+
+  if (previous.isDirty) {
+    previous.isPreview = false;
+    renderTabBar();
+
+    return;
+  }
+
+  const index = tabs.indexOf(previous);
+
+  autosaver.forget(previous);
+  previous.editor.element.remove();
+  tabs.splice(index, 1);
+
+  tabs.splice(tabs.indexOf(tab), 1);
+  tabs.splice(index, 0, tab);
+
+  renderTabBar();
+  saveSession();
 }
 
 /** Opening a file in a window with only an empty new document replaces it. */
@@ -1798,7 +1879,7 @@ const workspace = createWorkspace({
  * Opens a file and selects a range of its text (a Find in files result).
  */
 async function openPathAt({ path, start, end }) {
-  const tab = await openPath(path);
+  const tab = await openPath(path, { isPreview: true });
 
   if (!tab) {
     return;
@@ -2019,6 +2100,18 @@ function buildChrome() {
 
   elements.newTab.innerHTML = iconSVG('plus');
   elements.newTab.addEventListener('click', () => newDocument());
+
+  // Double-clicking a temporary tab keeps it.
+  elements.tabs.addEventListener('dblclick', (event) => {
+    const item = event.target.closest('.tab');
+    const tab = tabs.find((other) => String(other.id) === item?.dataset.tabId);
+
+    if (tab?.isPreview) {
+      tab.isPreview = false;
+      renderTabBar();
+      saveSession();
+    }
+  });
 
   const modes = [
     ['editor', 'editor', 'Editor only'],

@@ -40,6 +40,9 @@ export class Tab {
     this.savedText = normalizeLineEndings(text);
     this.untitledNumber = path === '' ? ++untitledCount : 0;
 
+    // A temporary tab, opened by a single click and replaced by the next.
+    this.isPreview = false;
+
     // A name for a document with no file, e.g. "notes (recovered)".
     this.label = '';
 
