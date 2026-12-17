@@ -67,6 +67,7 @@ import { isAtOrInside, renamedPath } from './filetree.js';
 import { addRecent, removeRecent } from './recent.js';
 import { iconSVG } from './icons.js';
 import { createWorkspace } from './workspace.js';
+import { delayAfter } from './pacing.js';
 import { WELCOME_TEXT } from './welcome.js';
 
 // ---------- Constants ----------
@@ -94,6 +95,7 @@ const finder = createFinder({
 });
 let scrollDriver = 'editor';
 let previewTimer = null;
+let lastPreviewCostMs = 0;
 let isCheckingFiles = false;
 
 // ---------- Elements ----------
@@ -303,8 +305,10 @@ function saveSession() {
 // ---------- Preview and status ----------
 
 function schedulePreview() {
+  const delay = delayAfter(lastPreviewCostMs, { minimum: PREVIEW_DELAY_MS });
+
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(renderPreview, PREVIEW_DELAY_MS);
+  previewTimer = setTimeout(renderPreview, delay);
 }
 
 function renderPreview() {
@@ -316,8 +320,11 @@ function renderPreview() {
 
   const directory = activeTab.path === '' ? '' : directoryName(activeTab.path);
 
+  const started = performance.now();
+
   preview.render(activeTab.editor.value, activeTab.flavor, directory);
   syncPreviewToEditor();
+  lastPreviewCostMs = performance.now() - started;
 }
 
 // ---------- Outline ----------
@@ -369,12 +376,15 @@ function updateStatus() {
 // ---------- Spell check ----------
 
 let spellTimer = 0;
+let lastSpellCostMs = 0;
 let hasWarnedAboutSpelling = false;
 
 /** Checks the active document's spelling soon (after typing has paused). */
-function scheduleSpellCheck(delay = 300) {
+function scheduleSpellCheck(delay = null) {
+  const wait = delay ?? delayAfter(lastSpellCostMs, { minimum: 300 });
+
   clearTimeout(spellTimer);
-  spellTimer = setTimeout(runSpellCheck, delay);
+  spellTimer = setTimeout(runSpellCheck, wait);
 }
 
 async function runSpellCheck() {
@@ -404,7 +414,10 @@ async function runSpellCheck() {
   const isShowing = getSetting('viewMode') !== 'preview';
 
   if (tab === activeTab && getSetting('spellCheck') && isShowing) {
+    const started = performance.now();
+
     tab.editor.setMisspellings(spell.check(tab.editor.value));
+    lastSpellCostMs = performance.now() - started;
   }
 }
 
