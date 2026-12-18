@@ -29,6 +29,17 @@ const ALLOWED_ATTRIBUTES = new Set(`
   title type width checked disabled
 `.split(/\s+/).filter(Boolean));
 
+// The only classes a document may use: the ones the renderer itself writes.
+// Any other class could borrow the look of the application's own windows and
+// buttons, so that a document could draw a fake dialog.
+const ALLOWED_CLASSES = new Set(`
+  alert alert-note alert-tip alert-important alert-warning alert-caution
+  alert-title contains-task-list footnotes fn-back fn-ref frontmatter
+  task-list-item toc
+`.split(/\s+/).filter(Boolean));
+
+const ALLOWED_CLASS_PATTERN = /^(?:language-\S+|toc-l[1-6]|tok-[a-z]+)$/;
+
 const URL_ATTRIBUTES = new Set(['href', 'src']);
 const SAFE_STYLE = /^(?:text-align:\s*(?:left|right|center))?;?$/;
 
@@ -36,6 +47,22 @@ const SAFE_STYLE = /^(?:text-align:\s*(?:left|right|center))?;?$/;
 export const ID_PREFIX = 'md-';
 
 // ---------- Cleaning ----------
+
+/** True if a document may use this class name. */
+export function isAllowedClass(name) {
+  return ALLOWED_CLASSES.has(name) || ALLOWED_CLASS_PATTERN.test(name);
+}
+
+/** Keeps the allowed names in a `class` attribute, or removes it. */
+function cleanClasses(element, value) {
+  const kept = value.split(/\s+/).filter(isAllowedClass);
+
+  if (kept.length === 0) {
+    element.removeAttribute('class');
+  } else {
+    element.setAttribute('class', kept.join(' '));
+  }
+}
 
 function cleanAttributes(element) {
   for (const attribute of [...element.attributes]) {
@@ -62,7 +89,9 @@ function cleanAttributes(element) {
       continue;
     }
 
-    if (name === 'id') {
+    if (name === 'class') {
+      cleanClasses(element, value);
+    } else if (name === 'id') {
       element.setAttribute('id', ID_PREFIX + value);
     } else if (name === 'style' && !SAFE_STYLE.test(value.trim())) {
       element.removeAttribute('style');
