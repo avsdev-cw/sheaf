@@ -333,7 +333,12 @@ function renderPreview() {
 
   const started = performance.now();
 
-  preview.render(activeTab.editor.value, activeTab.flavor, directory);
+  preview.render(
+    activeTab.editor.value,
+    activeTab.flavor,
+    directory,
+    activeTab.allowRemote,
+  );
   syncPreviewToEditor();
   lastPreviewCostMs = performance.now() - started;
 }
@@ -1396,7 +1401,12 @@ function exportPdf() {
   const root = document.getElementById('print-root');
   const originalTitle = document.title;
 
-  printer.render(activeTab.editor.value, activeTab.flavor, directory);
+  printer.render(
+    activeTab.editor.value,
+    activeTab.flavor,
+    directory,
+    activeTab.allowRemote,
+  );
   root.replaceChildren(printer.element.querySelector('.markdown-body'));
 
   // The page title becomes the suggested file name.
@@ -2321,6 +2331,13 @@ async function start() {
 
   preview.addEventListener('openurl', (event) => {
     openExternal(event.detail);
+  });
+
+  preview.addEventListener('allowremote', () => {
+    if (activeTab) {
+      activeTab.allowRemote = true;
+      renderPreview();
+    }
   });
 
   preview.addEventListener('toggletask', (event) => {
