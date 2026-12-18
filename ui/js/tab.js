@@ -42,6 +42,7 @@ export class Tab {
 
     // A temporary tab, opened by a single click and replaced by the next.
     this.isPreview = false;
+    this.allowRemote = false;
 
     // A name for a document with no file, e.g. "notes (recovered)".
     this.label = '';

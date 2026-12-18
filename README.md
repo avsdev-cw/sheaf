@@ -48,6 +48,9 @@ British English spelling dictionary (see [ui/dict](ui/dict/README.md)).
 - **Task boxes** in the preview tick or untick the `[ ]` / `[x]` in the text
 - **Links** open with Ctrl/Cmd+click (a link to another Markdown file opens it
   in a tab); relative images are shown
+- **Images from the internet** are held back until you choose "Load images" in
+  the banner above the preview, because loading one tells its server that the
+  document was opened (the choice lasts until the tab is closed)
 
 ### Layout and navigation
 

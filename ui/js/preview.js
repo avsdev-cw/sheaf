@@ -4,7 +4,8 @@
 // loaded), 'openurl' (a web link was clicked; `detail` is the URL),
 // 'openfile' (a link to a local file was clicked; `detail` is the path) and
 // 'toggletask' (a task checkbox was clicked; `detail` is `{ line, isChecked }`
-// with the zero-based source line of the item).
+// with the zero-based source line of the item) and 'allowremote' (the user
+// agreed to load the images a document takes from the internet).
 
 import { localFileURL } from './platform.js';
 import { parse } from './markdown.js';
@@ -21,6 +22,19 @@ import {
 
 const HAS_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const WEB_SCHEME = /^(https?|mailto|tel|ftp):/i;
+const REMOTE_IMAGE = /^https?:\/\//i;
+
+/** How many web sites the warning names before saying "and others". */
+const HOSTS_SHOWN = 3;
+
+/** The host name of a web address, or '' if it cannot be read. */
+function hostOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch (err) {
+    return '';
+  }
+}
 
 /** Joins a relative path to a directory, resolving `.` and `..` parts. */
 function resolvePath(directory, relative) {
@@ -54,6 +68,7 @@ function decodePath(path) {
 
 export class Preview extends EventTarget {
   #root;
+  #banner;
   #scroller;
   #article;
   #lineCount = 1;
@@ -65,6 +80,10 @@ export class Preview extends EventTarget {
     this.#root = document.createElement('div');
     this.#root.className = 'preview';
 
+    this.#banner = document.createElement('div');
+    this.#banner.className = 'preview-banner';
+    this.#banner.hidden = true;
+
     this.#scroller = document.createElement('div');
     this.#scroller.className = 'preview-scroller';
 
@@ -72,7 +91,7 @@ export class Preview extends EventTarget {
     this.#article.className = 'markdown-body';
 
     this.#scroller.append(this.#article);
-    this.#root.append(this.#scroller);
+    this.#root.append(this.#banner, this.#scroller);
 
     this.#scroller.addEventListener('scroll', () => {
       this.dispatchEvent(new CustomEvent('scroll'));
@@ -91,16 +110,30 @@ export class Preview extends EventTarget {
     return this.#root;
   }
 
-  /** The rendered, sanitised HTML (for "copy as HTML"). */
+  /**
+   * The rendered, sanitised HTML (for "copy as HTML"), with any images that
+   * were held back put in place.
+   */
   get html() {
-    return this.#article.innerHTML;
+    const copy = this.#article.cloneNode(true);
+
+    for (const image of copy.querySelectorAll('img[data-remote-src]')) {
+      image.setAttribute('src', image.getAttribute('data-remote-src'));
+      image.removeAttribute('data-remote-src');
+    }
+
+    return copy.innerHTML;
   }
 
   /**
    * Renders Markdown. `directory` is the folder of the document, used to
    * find relative images and links; it is '' for an unsaved document.
+   *
+   * Images from the internet are not loaded unless `allowRemote` is true,
+   * because loading one tells its server that the document was opened.
+   * Instead a banner offers to load them.
    */
-  render(markdown, flavor, directory) {
+  render(markdown, flavor, directory, allowRemote = false) {
     const { html } = parse(markdown, flavor);
     const scrollTop = this.#scroller.scrollTop;
 
@@ -109,6 +142,7 @@ export class Preview extends EventTarget {
     this.#article.innerHTML = sanitizeHTML(html);
 
     this.#resolveImages();
+    this.#holdBackRemoteImages(allowRemote);
     this.#markLinks();
     this.#watchImages();
 
@@ -132,6 +166,57 @@ export class Preview extends EventTarget {
         image.setAttribute('src', localFileURL(path));
       }
     }
+  }
+
+  /** Stops web images loading until the user agrees, and says so. */
+  #holdBackRemoteImages(allowRemote) {
+    const hosts = new Set();
+
+    for (const image of this.#article.querySelectorAll('img')) {
+      const source = image.getAttribute('src') || '';
+
+      if (!REMOTE_IMAGE.test(source)) {
+        continue;
+      }
+
+      hosts.add(hostOf(source));
+
+      if (!allowRemote) {
+        image.setAttribute('data-remote-src', source);
+        image.removeAttribute('src');
+      }
+    }
+
+    if (allowRemote || hosts.size === 0) {
+      this.#banner.hidden = true;
+
+      return;
+    }
+
+    this.#showBanner([...hosts].filter((host) => host !== ''));
+  }
+
+  #showBanner(hosts) {
+    const shown = hosts.slice(0, HOSTS_SHOWN).join(', ');
+    const more = hosts.length > HOSTS_SHOWN ? ' and others' : '';
+    const count = this.#article.querySelectorAll('img[data-remote-src]').length;
+
+    const message = document.createElement('span');
+    message.textContent =
+      `This document loads ${count === 1 ? 'an image' : `${count} images`} ` +
+      `from the internet (${shown}${more}). Loading ` +
+      `${count === 1 ? 'it' : 'them'} lets the sites see you opened the document.`;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button is-primary';
+    button.textContent = 'Load images';
+    button.addEventListener('click', () => {
+      this.dispatchEvent(new CustomEvent('allowremote'));
+    });
+
+    this.#banner.replaceChildren(message, button);
+    this.#banner.hidden = false;
   }
 
   /** Images change the height of the page when they load: say so. */
