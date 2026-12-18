@@ -32,6 +32,11 @@ pub struct FileStatus {
     pub size: u64,
 }
 
+/// The largest file Sheaf will open. Markdown and text files are small, so
+/// anything bigger is almost certainly something else, and reading it whole
+/// would use a great deal of memory.
+pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+
 const ALLOWED_URL_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
 
 fn modified_millis(metadata: &fs::Metadata) -> u64 {
@@ -66,9 +71,19 @@ fn read_with(
     path: &Path,
     decode: impl FnOnce(&[u8]) -> Result<Decoded, String>,
 ) -> Result<FileText, String> {
-    let bytes = fs::read(path)
-        .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
     let metadata = fs::metadata(path)
+        .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
+
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "{} is {} MB, more than the {} MB Sheaf will open",
+            path.display(),
+            metadata.len().div_ceil(1024 * 1024),
+            MAX_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+
+    let bytes = fs::read(path)
         .map_err(|err| format!("cannot read {}: {}", path.display(), err))?;
 
     let decoded = decode(&bytes)
@@ -194,13 +209,15 @@ fn is_skipped_folder(name: &str) -> bool {
 
 /// Finds the Markdown and text files under a folder, for searching them.
 ///
-/// Hidden folders and build folders are skipped, and at most `limit` files
-/// are returned, in path order.
+/// Hidden folders and build folders are skipped. Symbolic links are not
+/// followed, so a link that loops back cannot make the search run forever.
+/// The search stops once `limit` files are found, and they are returned in
+/// path order.
 pub fn text_files_under(root: &Path, limit: usize) -> Vec<String> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
 
-    while let Some(folder) = pending.pop() {
+    'search: while let Some(folder) = pending.pop() {
         let Ok(entries) = fs::read_dir(&folder) else {
             continue;
         };
@@ -208,16 +225,23 @@ pub fn text_files_under(root: &Path, limit: usize) -> Vec<String> {
         for entry in entries.filter_map(|entry| entry.ok()) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(metadata) = fs::metadata(&path) else {
+
+            // `file_type` describes the entry itself, so a link is neither a
+            // folder nor a file here and is passed over.
+            let Ok(kind) = entry.file_type() else {
                 continue;
             };
 
-            if metadata.is_dir() {
+            if kind.is_dir() {
                 if !is_skipped_folder(&name) {
                     pending.push(path);
                 }
-            } else if is_text_file(&path) {
+            } else if kind.is_file() && is_text_file(&path) {
                 found.push(path.to_string_lossy().into_owned());
+
+                if found.len() >= limit {
+                    break 'search;
+                }
             }
         }
     }
@@ -591,5 +615,46 @@ mod tests {
         assert!(names[0].ends_with("a.md"));
         assert!(names[1].ends_with("c.TXT"));
         assert_eq!(text_files_under(&dir.0, 1).len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn text_files_do_not_follow_links_so_loops_end() {
+        let dir = TempDir::new("loop");
+        fs::create_dir_all(dir.0.join("docs")).expect("mkdir");
+        fs::write(dir.0.join("docs/a.md"), "").expect("write");
+        std::os::unix::fs::symlink(&dir.0, dir.0.join("docs/back"))
+            .expect("link");
+        std::os::unix::fs::symlink(dir.0.join("docs/a.md"), dir.0.join("b.md"))
+            .expect("link");
+
+        let found = text_files_under(&dir.0, 100);
+
+        assert_eq!(found.len(), 1);
+        assert!(found[0].ends_with("docs/a.md"));
+    }
+
+    #[test]
+    fn text_files_stop_at_the_limit() {
+        let dir = TempDir::new("limit");
+
+        for number in 0..20 {
+            fs::write(dir.0.join(format!("{number}.md")), "").expect("write");
+        }
+
+        assert_eq!(text_files_under(&dir.0, 5).len(), 5);
+    }
+
+    #[test]
+    fn read_refuses_a_file_over_the_size_limit() {
+        let dir = TempDir::new("big");
+        let path = dir.0.join("big.md");
+        let file = fs::File::create(&path).expect("create");
+
+        file.set_len(MAX_FILE_BYTES + 1).expect("grow");
+
+        let err = read_text(&path).expect_err("too big");
+
+        assert!(err.contains("more than the 10 MB"), "{}", err);
     }
 }
