@@ -325,6 +325,51 @@ function frontMatterEnd(lines) {
 }
 
 /** Highlights a whole document, one `{ html, className }` per line. */
+// ---------- Remembering lines ----------
+
+// A line is highlighted from its own text alone (the only state is whether
+// it is inside front matter or a code fence, and that is decided before the
+// line is looked at). So a result can be reused whenever the same line comes
+// round again, which turns a keystroke from "highlight the whole document"
+// into "highlight the line that changed".
+
+/** The most characters of source whose results are kept. */
+export const CACHE_LIMIT_CHARS = 2_000_000;
+
+function createLineCache() {
+  let results = new Map();
+  let characters = 0;
+
+  return (key, compute) => {
+    const known = results.get(key);
+
+    if (known) {
+      return known;
+    }
+
+    const result = compute();
+
+    // Start again rather than track which entry is oldest: the lines of
+    // the document being edited are put straight back by the next call.
+    if (characters + key.length > CACHE_LIMIT_CHARS) {
+      results = new Map();
+      characters = 0;
+    }
+
+    results.set(key, result);
+    characters += key.length;
+
+    return result;
+  };
+}
+
+const rememberBlockLine = createLineCache();
+const rememberCodeLine = createLineCache();
+
+/**
+ * Highlights Markdown source, one entry per line: `{ html, className }`.
+ * The results are shared between calls, so callers must not change them.
+ */
 export function highlightMarkdown(text) {
   const lines = text.split('\n');
   const metaEnd = frontMatterEnd(lines);
@@ -352,10 +397,12 @@ export function highlightMarkdown(text) {
         result.push({ html: wrap('t-fence', line), className: 'line-code' });
         fence = null;
       } else {
-        result.push({
-          html: highlightCode(line, fence.language),
-          className: 'line-code',
-        });
+        result.push(
+          rememberCodeLine(`${fence.language}\n${line}`, () => ({
+            html: highlightCode(line, fence.language),
+            className: 'line-code',
+          })),
+        );
       }
       continue;
     }
@@ -373,7 +420,7 @@ export function highlightMarkdown(text) {
       continue;
     }
 
-    result.push(highlightBlockLine(line));
+    result.push(rememberBlockLine(line, () => highlightBlockLine(line)));
   }
 
   return result;

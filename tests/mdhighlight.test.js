@@ -104,3 +104,36 @@ test('front matter is only recognised at the top of the document', () => {
   assert.equal(top[1].className, 'line-meta');
   assert.notEqual(lower[2].className, 'line-meta');
 });
+
+// ---------- Remembered lines ----------
+
+test('highlighting the same text twice gives the same result', () => {
+  const text = '# Title\n\nSome *text* with `code`.\n\n```js\nconst a = 1;\n```\n';
+
+  assert.deepEqual(highlightMarkdown(text), highlightMarkdown(text));
+});
+
+test('an edited line is highlighted afresh and the others are kept', () => {
+  const before = highlightMarkdown('# Title\n\nplain line\n\nlast');
+  const after = highlightMarkdown('# Title\n\n**bold** line\n\nlast');
+
+  assert.deepEqual(after[0], before[0]);
+  assert.deepEqual(after[4], before[4]);
+  assert.notDeepEqual(after[2], before[2]);
+  assert.match(after[2].html, /bold/);
+});
+
+test('a line looks different inside a code fence than outside', () => {
+  const outside = highlightMarkdown('# not a heading in code');
+  const inside = highlightMarkdown('```\n# not a heading in code\n```');
+
+  assert.equal(outside[0].className, 'line-heading line-h1');
+  assert.equal(inside[1].className, 'line-code');
+});
+
+test('the same code line in two languages is kept apart', () => {
+  const js = highlightMarkdown('```js\nconst a = 1;\n```');
+  const plain = highlightMarkdown('```\nconst a = 1;\n```');
+
+  assert.notEqual(js[1].html, plain[1].html);
+});
