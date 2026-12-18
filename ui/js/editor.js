@@ -52,6 +52,10 @@ function nextMarker(marker) {
 const SPELL_HIGHLIGHT_NAME = 'misspelt';
 const MAX_SPELL_MARKS = 2000;
 
+// Rows beyond the visible ones that are underlined too, so a short scroll
+// shows underlines at once.
+const SPELL_WINDOW_ROWS = 30;
+
 let spellHighlight = null;
 
 /** The shared highlight, or null if the webview cannot do this. */
@@ -92,6 +96,8 @@ export class Editor extends EventTarget {
   // The misspelt words: `{ start, end, range }`, and the one being typed in.
   #spellEntries = [];
   #spellSuppressed = null;
+  #spellPainted = null;
+  #isSpellPaintQueued = false;
   #options = {
     wordWrap: true,
     lineNumbers: true,
@@ -437,6 +443,7 @@ export class Editor extends EventTarget {
     });
 
     this.#scroller.addEventListener('scroll', () => {
+      this.#scheduleSpellPaint();
       this.#emit('scroll');
     });
   }
@@ -934,30 +941,13 @@ export class Editor extends EventTarget {
    * being typed. Pass an empty list to remove the underlines.
    */
   setMisspellings(list) {
-    const highlight = getSpellHighlight();
-
     this.#clearSpellRanges();
 
-    if (!highlight) {
-      return;
-    }
+    this.#spellEntries = list
+      .slice(0, MAX_SPELL_MARKS)
+      .map(({ start, end }) => ({ start, end, range: null }));
 
-    for (const { start, end } of list.slice(0, MAX_SPELL_MARKS)) {
-      const line = this.#lineIndexAt(start);
-      const row = this.#rows[line];
-      const lineStart = this.#lineStarts[line];
-      const range = row
-        ? this.#rangeWithinRow(row, start - lineStart, end - lineStart)
-        : null;
-
-      this.#spellEntries.push({ start, end, range });
-
-      if (range) {
-        highlight.add(range);
-      }
-    }
-
-    this.#syncSpellSuppression();
+    this.#paintSpellWindow(true);
   }
 
   /** The misspelt word that contains `offset`, as `{ start, end }`, or null. */
@@ -1042,6 +1032,118 @@ export class Editor extends EventTarget {
 
     this.#spellEntries = [];
     this.#spellSuppressed = null;
+    this.#spellPainted = null;
+  }
+
+  /**
+   * The first and last rows that are on screen. Before the editor has been
+   * laid out (it is hidden) this is a guess from the top of the document.
+   */
+  #visibleRows() {
+    const rows = this.#rows;
+    const box = this.#scroller.getBoundingClientRect();
+
+    if (box.height === 0 || rows.length === 0) {
+      return { first: 0, last: Math.min(rows.length - 1, SPELL_WINDOW_ROWS) };
+    }
+
+    // The first row whose bottom is below the top of the view.
+    let low = 0;
+    let high = rows.length - 1;
+
+    while (low < high) {
+      const middle = (low + high) >> 1;
+
+      if (rows[middle].getBoundingClientRect().bottom > box.top) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+
+    const first = low;
+
+    // The last row whose top is above the bottom of the view.
+    high = rows.length - 1;
+
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+
+      if (rows[middle].getBoundingClientRect().top < box.bottom) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+
+    return { first, last: low };
+  }
+
+  /**
+   * Underlines the misspelt words near what is on screen. Drawing thousands
+   * of underlines makes every repaint slow, so words far from the view get
+   * theirs when they are scrolled near. `force` repaints even if the view is
+   * still inside the last painted area.
+   */
+  #paintSpellWindow(force = false) {
+    const highlight = getSpellHighlight();
+
+    if (!highlight || this.#spellEntries.length === 0) {
+      return;
+    }
+
+    const { first, last } = this.#visibleRows();
+    const painted = this.#spellPainted;
+
+    if (!force && painted && first >= painted.from && last <= painted.to) {
+      return;
+    }
+
+    const margin = Math.max(SPELL_WINDOW_ROWS, last - first);
+    const from = Math.max(0, first - margin);
+    const to = Math.min(this.#rows.length - 1, last + margin);
+    const startOffset = this.#lineStarts[from];
+    const endOffset = this.#lineStarts[to + 1] ?? Infinity;
+
+    highlight.clear();
+    this.#spellSuppressed = null;
+
+    for (const entry of this.#spellEntries) {
+      entry.range = null;
+
+      if (entry.start < startOffset || entry.start >= endOffset) {
+        continue;
+      }
+
+      const line = this.#lineIndexAt(entry.start);
+      const lineStart = this.#lineStarts[line];
+
+      entry.range = this.#rangeWithinRow(
+        this.#rows[line],
+        entry.start - lineStart,
+        entry.end - lineStart,
+      );
+
+      if (entry.range) {
+        highlight.add(entry.range);
+      }
+    }
+
+    this.#spellPainted = { from, to };
+    this.#syncSpellSuppression();
+  }
+
+  /** Brings underlines to the part of the document that was scrolled to. */
+  #scheduleSpellPaint() {
+    if (this.#spellEntries.length === 0 || this.#isSpellPaintQueued) {
+      return;
+    }
+
+    this.#isSpellPaintQueued = true;
+    requestAnimationFrame(() => {
+      this.#isSpellPaintQueued = false;
+      this.#paintSpellWindow();
+    });
   }
 
   /** Hides the underline of the word the caret is in, shows it elsewhere. */
